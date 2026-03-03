@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Vendor Kitchen Dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;900&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    colors: {
+                        "primary": "#ff6a00",
+                        "background-light": "#f8f7f5",
+                        "background-dark": "#111111", /* Forced high contrast dark */
+                        "card-dark": "#1e1e1e",
+                        "status-new": "#FFD700",
+                        "status-cooking": "#ff6a00",
+                        "status-ready": "#00E676",
+                    },
+                    fontFamily: {
+                        "display": ["Inter", "sans-serif"]
+                    },
+                    borderRadius: { "DEFAULT": "1rem", "lg": "2rem", "xl": "3rem", "full": "9999px" },
+                },
+            },
+        }
+    </script>
+<style>
+        /* Hide scrollbar for Chrome, Safari and Opera */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        /* Hide scrollbar for IE, Edge and Firefox */
+        .no-scrollbar {
+            -ms-overflow-style: none;  /* IE and Edge */
+            scrollbar-width: none;  /* Firefox */
+        }
+    </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-background-dark text-white font-display h-screen flex flex-col overflow-hidden">
+<!-- Header -->
+<header class="flex items-center justify-between px-4 py-3 bg-[#1a1a1a] border-b border-gray-800 shrink-0 z-20">
+<div class="flex flex-col">
+<h1 class="text-white text-lg font-bold tracking-tight uppercase">Kitchen Display</h1>
+<p class="text-gray-400 text-xs font-medium">Station: Grill &amp; Fry</p>
+</div>
+<div class="flex items-center gap-4">
+<div class="text-right hidden sm:block">
+<p class="text-white text-sm font-bold">12:45 PM</p>
+<p class="text-gray-400 text-xs">Peak Lunch</p>
+</div>
+<div class="flex items-center gap-2 bg-green-900/30 px-3 py-1.5 rounded-full border border-green-700/50">
+<div class="w-2 h-2 rounded-full bg-green-500 animate-pulse"></div>
+<span class="text-green-400 text-sm font-bold uppercase tracking-wide">Live</span>
+</div>
+<button class="material-symbols-outlined text-gray-400 hover:text-white">settings</button>
+</div>
+</header>
+<!-- Kanban Board (Horizontal Scroll) -->
+<main class="flex-1 w-full overflow-x-auto overflow-y-hidden snap-x snap-mandatory flex gap-4 p-4 no-scrollbar bg-background-dark">
+<!-- Column 1: New Orders -->
+<section class="min-w-[85vw] md:min-w-[400px] h-full flex flex-col snap-center rounded-xl bg-[#161616] border border-gray-800 overflow-hidden">
+<!-- Column Header -->
+<div class="p-4 bg-[#161616] border-b border-gray-800 flex items-center justify-between sticky top-0 z-10">
+<div class="flex items-center gap-2">
+<div class="w-3 h-3 rounded-full bg-status-new shadow-[0_0_8px_rgba(255,215,0,0.6)]"></div>
+<h2 class="text-status-new text-lg font-black uppercase tracking-wide">New Orders</h2>
+</div>
+<span class="bg-status-new/10 text-status-new px-2 py-0.5 rounded text-sm font-bold">3</span>
+</div>
+<!-- Cards Container -->
+<div class="flex-1 overflow-y-auto p-3 space-y-3">
+<!-- Card 1 -->
+<article class="flex flex-col bg-card-dark p-5 rounded-xl border-l-4 border-status-new shadow-lg relative group">
+<div class="flex justify-between items-start mb-4">
+<h3 class="text-5xl font-black text-white tracking-tighter">#405</h3>
+<div class="flex flex-col items-end">
+<div class="flex items-center gap-1 bg-gray-800 px-3 py-1 rounded-full border border-gray-700">
+<span class="material-symbols-outlined text-gray-400 text-sm">schedule</span>
+<span class="text-white font-mono font-bold">00:45</span>
+</div>
+</div>
+</div>
+<div class="flex-1 space-y-3 mb-6">
+<div class="flex items-start gap-3">
+<span class="bg-gray-800 text-white font-bold px-2 py-0.5 rounded text-lg min-w-[32px] text-center">2x</span>
+<div class="flex flex-col">
+<span class="text-xl font-bold text-gray-100">Classic Burger</span>
+<span class="text-gray-400 text-base">Medium, No Onions</span>
+</div>
+</div>
+<div class="flex items-start gap-3">
+<span class="bg-gray-800 text-white font-bold px-2 py-0.5 rounded text-lg min-w-[32px] text-center">1x</span>
+<div class="flex flex-col">
+<span class="text-xl font-bold text-gray-100">Lg Fries</span>
+<span class="text-gray-400 text-base">Extra Salt</span>
+</div>
+</div>
+</div>
+<button class="w-full h-14 bg-status-new/10 border-2 border-status-new hover:bg-status-new hover:text-black text-status-new transition-colors rounded-full flex items-center justify-center gap-2 mt-auto active:scale-95">
+<span class="material-symbols-outlined text-2xl font-bold">check_circle</span>
+<span class="text-lg font-black uppercase tracking-wide">Accept Order</span>
+</button>
+</article>
+<!-- Card 2 -->
+<article class="flex flex-col bg-card-dark p-5 rounded-xl border-l-4 border-status-new shadow-lg relative group">
+<div class="flex justify-between items-start mb-4">
+<h3 class="text-5xl font-black text-white tracking-tighter">#406</h3>
+<div class="flex items-center gap-1 bg-gray-800 px-3 py-1 rounded-full border border-gray-700">
+<span class="material-symbols-outlined text-gray-400 text-sm">schedule</span>
+<span class="text-white font-mono font-bold">00:12</span>
+</div>
+</div>
+<div class="flex-1 space-y-3 mb-6">
+<div class="flex items-start gap-3">
+<span class="bg-gray-800 text-white font-bold px-2 py-0.5 rounded text-lg min-w-[32px] text-center">1x</span>
+<div class="flex flex-col">
+<span class="text-xl font-bold text-gray-100">Caesar Salad</span>
+<span class="text-gray-400 text-base">Chicken Added</span>
+</div>
+</div>
+</div>
+<button class="w-full h-14 bg-status-new/10 border-2 border-status-new hover:bg-status-new hover:text-black text-status-new transition-colors rounded-full flex items-center justify-center gap-2 mt-auto active:scale-95">
+<span class="material-symbols-outlined text-2xl font-bold">check_circle</span>
+<span class="text-lg font-black uppercase tracking-wide">Accept Order</span>
+</button>
+</article>
+</div>
+</section>
+<!-- Column 2: Cooking -->
+<section class="min-w-[85vw] md:min-w-[400px] h-full flex flex-col snap-center rounded-xl bg-[#161616] border border-gray-800 overflow-hidden">
+<!-- Column Header -->
+<div class="p-4 bg-[#161616] border-b border-gray-800 flex items-center justify-between sticky top-0 z-10">
+<div class="flex items-center gap-2">
+<div class="w-3 h-3 rounded-full bg-status-cooking shadow-[0_0_8px_rgba(255,106,0,0.6)]"></div>
+<h2 class="text-status-cooking text-lg font-black uppercase tracking-wide">Cooking</h2>
+</div>
+<span class="bg-status-cooking/10 text-status-cooking px-2 py-0.5 rounded text-sm font-bold">2</span>
+</div>
+<!-- Cards Container -->
+<div class="flex-1 overflow-y-auto p-3 space-y-3">
+<!-- Card 3 -->
+<article class="flex flex-col bg-card-dark p-5 rounded-xl border-l-4 border-status-cooking shadow-lg relative">
+<div class="flex justify-between items-start mb-4">
+<h3 class="text-5xl font-black text-white tracking-tighter">#402</h3>
+<div class="flex flex-col items-end gap-1">
+<div class="flex items-center gap-1 bg-red-900/40 px-3 py-1 rounded-full border border-red-700 animate-pulse">
+<span class="material-symbols-outlined text-red-400 text-sm">warning</span>
+<span class="text-red-100 font-mono font-bold">15:12</span>
+</div>
+</div>
+</div>
+<div class="flex-1 space-y-3 mb-6">
+<div class="flex items-start gap-3">
+<span class="bg-gray-800 text-white font-bold px-2 py-0.5 rounded text-lg min-w-[32px] text-center">1x</span>
+<div class="flex flex-col">
+<span class="text-xl font-bold text-gray-100">Ribeye Steak</span>
+<span class="text-status-cooking font-bold text-base">Med-Rare</span>
+</div>
+</div>
+<div class="flex items-start gap-3">
+<span class="bg-gray-800 text-white font-bold px-2 py-0.5 rounded text-lg min-w-[32px] text-center">1x</span>
+<div class="flex flex-col">
+<span class="text-xl font-bold text-gray-100">Garden Salad</span>
+<span class="text-gray-400 text-base">Ranch on side</span>
+</div>
+</div>
+</div>
+<button class="w-full h-16 bg-status-cooking hover:bg-orange-600 text-white rounded-full flex items-center justify-center gap-2 mt-auto shadow-[0_4px_14px_rgba(255,106,0,0.4)] active:scale-95 transition-all">
+<span class="material-symbols-outlined text-3xl">soup_kitchen</span>
+<span class="text-xl font-black uppercase tracking-wide">Mark Ready</span>
+</button>
+</article>
+<!-- Card 4 -->
+<article class="flex flex-col bg-card-dark p-5 rounded-xl border-l-4 border-status-cooking shadow-lg relative opacity-80">
+<div class="flex justify-between items-start mb-4">
+<h3 class="text-5xl font-black text-white tracking-tighter">#404</h3>
+<div class="flex items-center gap-1 bg-gray-800 px-3 py-1 rounded-full border border-gray-700">
+<span class="material-symbols-outlined text-gray-400 text-sm">schedule</span>
+<span class="text-white font-mono font-bold">04:30</span>
+</div>
+</div>
+<div class="flex-1 space-y-3 mb-6">
+<div class="flex items-start gap-3">
+<span class="bg-gray-800 text-white font-bold px-2 py-0.5 rounded text-lg min-w-[32px] text-center">3x</span>
+<div class="flex flex-col">
+<span class="text-xl font-bold text-gray-100">Fish Tacos</span>
+<span class="text-gray-400 text-base">Spicy Sauce</span>
+</div>
+</div>
+</div>
+<button class="w-full h-16 bg-status-cooking hover:bg-orange-600 text-white rounded-full flex items-center justify-center gap-2 mt-auto shadow-[0_4px_14px_rgba(255,106,0,0.4)] active:scale-95 transition-all">
+<span class="material-symbols-outlined text-3xl">soup_kitchen</span>
+<span class="text-xl font-black uppercase tracking-wide">Mark Ready</span>
+</button>
+</article>
+</div>
+</section>
+<!-- Column 3: Ready -->
+<section class="min-w-[85vw] md:min-w-[400px] h-full flex flex-col snap-center rounded-xl bg-[#161616] border border-gray-800 overflow-hidden">
+<!-- Column Header -->
+<div class="p-4 bg-[#161616] border-b border-gray-800 flex items-center justify-between sticky top-0 z-10">
+<div class="flex items-center gap-2">
+<div class="w-3 h-3 rounded-full bg-status-ready shadow-[0_0_8px_rgba(0,230,118,0.6)]"></div>
+<h2 class="text-status-ready text-lg font-black uppercase tracking-wide">Ready</h2>
+</div>
+<span class="bg-status-ready/10 text-status-ready px-2 py-0.5 rounded text-sm font-bold">1</span>
+</div>
+<!-- Cards Container -->
+<div class="flex-1 overflow-y-auto p-3 space-y-3">
+<!-- Card 5 -->
+<article class="flex flex-col bg-card-dark p-5 rounded-xl border-l-4 border-status-ready shadow-lg relative">
+<div class="flex justify-between items-start mb-4">
+<h3 class="text-5xl font-black text-white tracking-tighter opacity-90">#399</h3>
+<div class="flex items-center gap-1 bg-green-900/20 px-3 py-1 rounded-full border border-green-800/50">
+<span class="material-symbols-outlined text-green-400 text-sm">done_all</span>
+<span class="text-green-100 font-mono font-bold">12:00</span>
+</div>
+</div>
+<div class="flex-1 space-y-3 mb-6 opacity-75">
+<div class="flex items-start gap-3">
+<span class="bg-gray-800 text-white font-bold px-2 py-0.5 rounded text-lg min-w-[32px] text-center">4x</span>
+<div class="flex flex-col">
+<span class="text-xl font-bold text-gray-100">Spicy Tacos</span>
+<span class="text-gray-400 text-base">Extra Lime</span>
+</div>
+</div>
+</div>
+<button class="w-full h-16 bg-status-ready hover:bg-green-500 text-black rounded-full flex items-center justify-center gap-2 mt-auto shadow-[0_4px_14px_rgba(0,230,118,0.4)] active:scale-95 transition-all">
+<span class="material-symbols-outlined text-3xl font-bold">room_service</span>
+<span class="text-xl font-black uppercase tracking-wide">Delivered</span>
+</button>
+</article>
+</div>
+</section>
+</main>
+<!-- Navigation Indicators (Mobile Only Visual Cue) -->
+<div class="flex justify-center gap-2 pb-4 pt-2 bg-background-dark md:hidden">
+<div class="w-2 h-2 rounded-full bg-status-new opacity-50"></div>
+<div class="w-2 h-2 rounded-full bg-status-cooking opacity-100"></div>
+<div class="w-2 h-2 rounded-full bg-status-ready opacity-50"></div>
+</div>
+</body></html>

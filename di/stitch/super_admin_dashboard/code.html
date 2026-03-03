@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+
+<html class="light" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Super Admin Dashboard</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    colors: {
+                        "primary": "#ff6a00",
+                        "primary-content": "#ffffff",
+                        "secondary": "#1e293b", 
+                        "background-light": "#f3f4f6",
+                        "background-dark": "#23170f",
+                    },
+                    fontFamily: {
+                        "display": ["Inter", "sans-serif"]
+                    },
+                    borderRadius: {"DEFAULT": "1rem", "lg": "1.5rem", "xl": "2rem", "full": "9999px"},
+                },
+            },
+        }
+    </script>
+<style>
+        /* Hide scrollbar for Chrome, Safari and Opera */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        /* Hide scrollbar for IE, Edge and Firefox */
+        .no-scrollbar {
+            -ms-overflow-style: none;  /* IE and Edge */
+            scrollbar-width: none;  /* Firefox */
+        }
+        .glass-effect {
+            background: rgba(255, 255, 255, 0.9);
+            backdrop-filter: blur(10px);
+        }
+    </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-background-light dark:bg-background-dark font-display text-slate-900 dark:text-white antialiased selection:bg-primary/30">
+<div class="relative flex min-h-screen w-full flex-col overflow-x-hidden pb-20">
+<!-- Top App Bar -->
+<header class="sticky top-0 z-40 w-full glass-effect border-b border-slate-200/50 dark:border-white/10">
+<div class="flex items-center justify-between px-4 py-3">
+<div class="flex items-center gap-3">
+<button class="flex size-10 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100 dark:text-white dark:hover:bg-white/10 transition-colors">
+<span class="material-symbols-outlined text-[28px]">menu</span>
+</button>
+<div>
+<h1 class="text-lg font-bold leading-none tracking-tight">Dashboard</h1>
+<p class="text-xs font-medium text-slate-400 mt-0.5">Super Admin</p>
+</div>
+</div>
+<div class="relative">
+<div class="size-10 overflow-hidden rounded-full border-2 border-white shadow-sm">
+<img alt="Admin Profile Portrait" class="h-full w-full object-cover" data-alt="Professional man in a suit smiling" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBP5zRGfI09R6HeK5NsWpmGgL5IydQ1J98TBQu2w0M1CRjOYhnOEaDDsiM24A-7p7gAquRugFWcoc8MJlbGBoEOGmGY2PL123S1IY0WzZsVnfTn8h6F0w42moMKjLIFf6xZnHdyGceL1slog9EoPkn6qpvKblbCOsA53BeBPnlSknnuyvv1fP6ziQ_W3nVojMY1Uuonla6-hfAj1m-tAi_eWVktNaVWwqQ6QyjKQIgzbk7oMkSTRh_zJAIVDaGFms4ryENixX6wQU8"/>
+</div>
+<div class="absolute bottom-0 right-0 size-3 rounded-full bg-green-500 border-2 border-white"></div>
+</div>
+</div>
+</header>
+<!-- Search Bar -->
+<div class="px-4 py-4">
+<div class="relative flex items-center w-full">
+<span class="absolute left-4 text-slate-400 material-symbols-outlined">search</span>
+<input class="w-full h-12 rounded-full border-none bg-white dark:bg-white/5 pl-12 pr-4 text-sm font-medium text-slate-900 shadow-sm placeholder:text-slate-400 focus:ring-2 focus:ring-primary/50" placeholder="Search restaurants, orders, users..." type="text"/>
+</div>
+</div>
+<!-- Stats Grid -->
+<section class="px-4">
+<div class="grid grid-cols-2 gap-3">
+<!-- Card 1: Revenue -->
+<div class="flex flex-col justify-between rounded-xl bg-white dark:bg-white/5 p-4 shadow-sm border border-slate-100 dark:border-white/5">
+<div class="flex items-start justify-between">
+<div class="rounded-full bg-primary/10 p-2 text-primary">
+<span class="material-symbols-outlined text-[20px]">monetization_on</span>
+</div>
+<span class="flex items-center text-xs font-bold text-green-600 bg-green-50 px-2 py-1 rounded-full">
+                            +12%
+                            <span class="material-symbols-outlined text-[14px]">arrow_upward</span>
+</span>
+</div>
+<div class="mt-3">
+<p class="text-xs font-medium text-slate-500 dark:text-slate-400">Total Revenue</p>
+<p class="text-xl font-bold tracking-tight text-slate-900 dark:text-white">$42,500</p>
+</div>
+</div>
+<!-- Card 2: Orders -->
+<div class="flex flex-col justify-between rounded-xl bg-white dark:bg-white/5 p-4 shadow-sm border border-slate-100 dark:border-white/5">
+<div class="flex items-start justify-between">
+<div class="rounded-full bg-blue-50 dark:bg-blue-500/10 p-2 text-blue-600 dark:text-blue-400">
+<span class="material-symbols-outlined text-[20px]">shopping_bag</span>
+</div>
+<span class="flex items-center text-xs font-bold text-green-600 bg-green-50 px-2 py-1 rounded-full">
+                            +5%
+                            <span class="material-symbols-outlined text-[14px]">arrow_upward</span>
+</span>
+</div>
+<div class="mt-3">
+<p class="text-xs font-medium text-slate-500 dark:text-slate-400">Active Orders</p>
+<p class="text-xl font-bold tracking-tight text-slate-900 dark:text-white">1,240</p>
+</div>
+</div>
+<!-- Card 3: Vendors -->
+<div class="flex flex-col justify-between rounded-xl bg-white dark:bg-white/5 p-4 shadow-sm border border-slate-100 dark:border-white/5">
+<div class="flex items-start justify-between">
+<div class="rounded-full bg-purple-50 dark:bg-purple-500/10 p-2 text-purple-600 dark:text-purple-400">
+<span class="material-symbols-outlined text-[20px]">storefront</span>
+</div>
+<span class="flex items-center text-xs font-bold text-green-600 bg-green-50 px-2 py-1 rounded-full">
+                            +2%
+                            <span class="material-symbols-outlined text-[14px]">arrow_upward</span>
+</span>
+</div>
+<div class="mt-3">
+<p class="text-xs font-medium text-slate-500 dark:text-slate-400">Total Vendors</p>
+<p class="text-xl font-bold tracking-tight text-slate-900 dark:text-white">85</p>
+</div>
+</div>
+<!-- Card 4: Payouts -->
+<div class="flex flex-col justify-between rounded-xl bg-white dark:bg-white/5 p-4 shadow-sm border border-slate-100 dark:border-white/5">
+<div class="flex items-start justify-between">
+<div class="rounded-full bg-orange-50 dark:bg-orange-500/10 p-2 text-orange-600 dark:text-orange-400">
+<span class="material-symbols-outlined text-[20px]">payments</span>
+</div>
+<span class="flex items-center text-xs font-bold text-red-600 bg-red-50 px-2 py-1 rounded-full">
+                            -1%
+                            <span class="material-symbols-outlined text-[14px]">arrow_downward</span>
+</span>
+</div>
+<div class="mt-3">
+<p class="text-xs font-medium text-slate-500 dark:text-slate-400">Pending Payouts</p>
+<p class="text-xl font-bold tracking-tight text-slate-900 dark:text-white">$12k</p>
+</div>
+</div>
+</div>
+</section>
+<!-- Chart Section -->
+<section class="mt-6 px-4">
+<div class="rounded-xl bg-white dark:bg-white/5 p-5 shadow-sm border border-slate-100 dark:border-white/5">
+<div class="flex items-center justify-between mb-4">
+<div>
+<h2 class="text-base font-bold text-slate-900 dark:text-white">Weekly Sales</h2>
+<p class="text-xs text-slate-400">Mar 10 - Mar 17</p>
+</div>
+<button class="p-2 text-slate-400 hover:text-primary transition-colors">
+<span class="material-symbols-outlined">more_horiz</span>
+</button>
+</div>
+<!-- CSS Chart Visualization -->
+<div class="relative h-48 w-full">
+<!-- Grid Lines -->
+<div class="absolute inset-0 flex flex-col justify-between text-xs text-slate-300">
+<div class="border-b border-dashed border-slate-100 w-full h-0"></div>
+<div class="border-b border-dashed border-slate-100 w-full h-0"></div>
+<div class="border-b border-dashed border-slate-100 w-full h-0"></div>
+<div class="border-b border-dashed border-slate-100 w-full h-0"></div>
+<div class="border-b border-dashed border-slate-100 w-full h-0"></div>
+</div>
+<!-- SVG Chart Line -->
+<svg class="absolute inset-0 h-full w-full overflow-visible" preserveaspectratio="none">
+<defs>
+<lineargradient id="gradient" x1="0%" x2="0%" y1="0%" y2="100%">
+<stop offset="0%" style="stop-color:#ff6a00; stop-opacity:0.2"></stop>
+<stop offset="100%" style="stop-color:#ff6a00; stop-opacity:0"></stop>
+</lineargradient>
+</defs>
+<!-- Area Fill -->
+<path class="opacity-50" d="M0,140 C40,120 80,150 120,100 C160,50 200,80 240,40 C280,0 320,60 360,80 L360,192 L0,192 Z" fill="url(#gradient)"></path>
+<!-- Line Stroke -->
+<path d="M0,140 C40,120 80,150 120,100 C160,50 200,80 240,40 C280,0 320,60 360,80" fill="none" stroke="#ff6a00" stroke-linecap="round" stroke-linejoin="round" stroke-width="3" vector-effect="non-scaling-stroke"></path>
+<!-- Data Points -->
+<circle cx="120" cy="100" fill="#ffffff" r="4" stroke="#ff6a00" stroke-width="2"></circle>
+<circle cx="240" cy="40" fill="#ffffff" r="4" stroke="#ff6a00" stroke-width="2"></circle>
+</svg>
+<!-- Tooltip Simulation -->
+<div class="absolute top-[20px] left-[60%] -translate-x-1/2 flex flex-col items-center">
+<div class="rounded-lg bg-slate-800 px-2 py-1 text-xs font-bold text-white shadow-lg">
+                            $8,240
+                        </div>
+<div class="h-2 w-0.5 bg-slate-800/20 mt-1"></div>
+<div class="size-2 rounded-full bg-primary border-2 border-white"></div>
+</div>
+</div>
+<!-- X-Axis Labels -->
+<div class="mt-2 flex justify-between text-xs font-medium text-slate-400">
+<span>Mon</span>
+<span>Tue</span>
+<span>Wed</span>
+<span>Thu</span>
+<span>Fri</span>
+<span>Sat</span>
+<span>Sun</span>
+</div>
+</div>
+</section>
+<!-- Vendors List -->
+<section class="mt-6 px-4">
+<div class="flex items-center justify-between mb-4 px-1">
+<h2 class="text-lg font-bold text-slate-900 dark:text-white">Recent Vendors</h2>
+<a class="text-sm font-semibold text-primary" href="#">View All</a>
+</div>
+<div class="flex flex-col gap-3">
+<!-- Vendor Item 1 -->
+<div class="group relative flex items-center justify-between rounded-xl bg-white dark:bg-white/5 p-3 pr-4 shadow-sm border border-slate-100 dark:border-white/5 active:scale-[0.99] transition-transform">
+<div class="flex items-center gap-3">
+<div class="size-12 shrink-0 overflow-hidden rounded-full bg-slate-100">
+<img alt="Burger King Logo" class="h-full w-full object-cover" data-alt="Burger icon with orange background" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCvRgFQ2K6TjDHQNl2Zc2E0-3YogcYxmww96NmIUkPMzrlOov7zGWVg0ceuYDgKlpxRTi8icAHGUeRdZXUiYkvlq7ZUQZ4kGw_WW7NSctMF6qM5v_WFIz6bSaWFyVcWB9hPqEkVUcD8YfvDOOhMVVkRomWHnEw4crxd4ROpcqaeEx0i1Agi-GnbIYC1FCiY5aSoboTlqsqcMGENZ8ycvCLKIi_f1x8wN3KAqs518bc9fBXACVusST9hQlKiCaZi1s21vaggURLGvEM"/>
+</div>
+<div class="flex flex-col">
+<h3 class="text-sm font-bold text-slate-900 dark:text-white">Burger King</h3>
+<p class="text-xs text-slate-500">Owner: John Doe</p>
+</div>
+</div>
+<div class="flex flex-col items-end gap-1">
+<span class="inline-flex items-center rounded-full bg-green-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-green-700 dark:bg-green-500/20 dark:text-green-300">
+                            Active
+                        </span>
+<p class="text-xs font-medium text-slate-400">15% Comm</p>
+</div>
+</div>
+<!-- Vendor Item 2 -->
+<div class="group relative flex items-center justify-between rounded-xl bg-white dark:bg-white/5 p-3 pr-4 shadow-sm border border-slate-100 dark:border-white/5 active:scale-[0.99] transition-transform">
+<div class="flex items-center gap-3">
+<div class="size-12 shrink-0 overflow-hidden rounded-full bg-slate-100">
+<img alt="Pizza Hut Logo" class="h-full w-full object-cover" data-alt="Pizza slice with cheesy topping" src="https://lh3.googleusercontent.com/aida-public/AB6AXuD0KFT3SPaZjWtVCwVtlf_0FVeRKSe3cSjR-mxtXDyNtrXFke-Yj8J1ir1dxS6XOUKhPNCZaPRBYrjbWSs-BZfNycePJxW-9bEB9mcaPK7e3QVnitVLXjwF6OGmxjMofqHVtP6gV41yaXzhAIYooerWYVc8GPQvjDu9ro37bQumxEaGk4IGF3kQxmshgoMec_9NxaCjlXSRQKSUMNspdrqoQsWsJunqXJHR7fOV2bGC2EQQ81qjRCGOXI6xNPJyYni-r5tCopmPevI"/>
+</div>
+<div class="flex flex-col">
+<h3 class="text-sm font-bold text-slate-900 dark:text-white">Pizza Hut</h3>
+<p class="text-xs text-slate-500">Owner: Jane Smith</p>
+</div>
+</div>
+<div class="flex flex-col items-end gap-1">
+<span class="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-600 dark:bg-slate-700 dark:text-slate-300">
+                            Pending
+                        </span>
+<p class="text-xs font-medium text-slate-400">12% Comm</p>
+</div>
+</div>
+<!-- Vendor Item 3 -->
+<div class="group relative flex items-center justify-between rounded-xl bg-white dark:bg-white/5 p-3 pr-4 shadow-sm border border-slate-100 dark:border-white/5 active:scale-[0.99] transition-transform">
+<div class="flex items-center gap-3">
+<div class="size-12 shrink-0 overflow-hidden rounded-full bg-slate-100">
+<img alt="Sushi Place Logo" class="h-full w-full object-cover" data-alt="Sushi roll visualization" src="https://lh3.googleusercontent.com/aida-public/AB6AXuDDcNxmStK8_nEpKPbLMbeib4LlvVQLPPr-0CXxL-pZeffLzrbuPNyzxMRBb8xgzqFMS2S_8zi1k2KGWrJEECbDnp3wFyaZpAjZXikQveD7XD9bCIdA45wUOpK8jd_x9GCM6dWPCuVM_VnfjxDvBSO6r2TGcs-loHCeH__d1KL-D-Be2ivW_j2T1MzPQAu6u_cTpVEffEisTqhpzjZlpAeAtYtmzRdlaAMWC9Ob3vUGTAfPVsuSRC47gA_Cew1eGCJwMzNR-kViJ18"/>
+</div>
+<div class="flex flex-col">
+<h3 class="text-sm font-bold text-slate-900 dark:text-white">Sushi Place</h3>
+<p class="text-xs text-slate-500">Owner: Mike Ross</p>
+</div>
+</div>
+<div class="flex flex-col items-end gap-1">
+<span class="inline-flex items-center rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-red-700 dark:bg-red-500/20 dark:text-red-300">
+                            Suspended
+                        </span>
+<p class="text-xs font-medium text-slate-400">18% Comm</p>
+</div>
+</div>
+<!-- Vendor Item 4 -->
+<div class="group relative flex items-center justify-between rounded-xl bg-white dark:bg-white/5 p-3 pr-4 shadow-sm border border-slate-100 dark:border-white/5 active:scale-[0.99] transition-transform">
+<div class="flex items-center gap-3">
+<div class="size-12 shrink-0 overflow-hidden rounded-full bg-slate-100">
+<img alt="Taco Bell Logo" class="h-full w-full object-cover" data-alt="Taco image" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAfNKgB-raMAJ4xTaSgfqT4qEuv3pYIziJ1id07AZEhwZ0hZwmOQ39eRXL0ft2Zyxeg9ELnJOBXtcZFwwao-MI_eI7V33t2GJU8Tp0BctRDKets3KnBrbL-xNW5qu-oJf6YIeDPuBhy4KDFe7tuAN4e-UjNzoUio11gYkXMAWn62JcFQBYGxRTOddrJp2EHbof8gniD-wJIbqxWkmPi1BGBAMwjGpNMZc8UdWjJXGHzDmUSo7kNUbVW9Mcnep926-9uD1ya1xPdFJY"/>
+</div>
+<div class="flex flex-col">
+<h3 class="text-sm font-bold text-slate-900 dark:text-white">Taco Fiesta</h3>
+<p class="text-xs text-slate-500">Owner: Sarah Conn</p>
+</div>
+</div>
+<div class="flex flex-col items-end gap-1">
+<span class="inline-flex items-center rounded-full bg-green-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-green-700 dark:bg-green-500/20 dark:text-green-300">
+                            Active
+                        </span>
+<p class="text-xs font-medium text-slate-400">14% Comm</p>
+</div>
+</div>
+</div>
+</section>
+<!-- Floating Action Button -->
+<button class="fixed bottom-6 right-6 z-50 flex size-14 items-center justify-center rounded-full bg-primary text-white shadow-xl shadow-primary/30 active:scale-95 transition-transform">
+<span class="material-symbols-outlined text-[32px]">add</span>
+</button>
+</div>
+<!-- Hidden Sidebar Drawer (Visualizing Code for structure, not displayed by default in static view) -->
+<!-- Ideally this would slide in from left -->
+<div class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-sm">
+<div class="relative h-full w-80 bg-secondary p-6 shadow-2xl">
+<div class="flex items-center gap-3 mb-8">
+<div class="flex size-10 items-center justify-center rounded-xl bg-primary text-white">
+<span class="material-symbols-outlined">restaurant</span>
+</div>
+<span class="text-xl font-bold text-white tracking-tight">FoodAdmin</span>
+</div>
+<nav class="flex flex-col gap-2">
+<a class="flex items-center gap-4 rounded-xl bg-primary px-4 py-3 text-white shadow-lg shadow-primary/20" href="#">
+<span class="material-symbols-outlined">dashboard</span>
+<span class="font-medium">Dashboard</span>
+</a>
+<a class="flex items-center gap-4 rounded-xl px-4 py-3 text-slate-400 hover:bg-white/5 hover:text-white transition-colors" href="#">
+<span class="material-symbols-outlined">storefront</span>
+<span class="font-medium">Vendors</span>
+</a>
+<a class="flex items-center gap-4 rounded-xl px-4 py-3 text-slate-400 hover:bg-white/5 hover:text-white transition-colors" href="#">
+<span class="material-symbols-outlined">payments</span>
+<span class="font-medium">Financials</span>
+</a>
+<a class="flex items-center gap-4 rounded-xl px-4 py-3 text-slate-400 hover:bg-white/5 hover:text-white transition-colors" href="#">
+<span class="material-symbols-outlined">settings</span>
+<span class="font-medium">Settings</span>
+</a>
+</nav>
+<div class="absolute bottom-6 left-6 right-6">
+<a class="flex items-center gap-4 rounded-xl px-4 py-3 text-slate-400 hover:bg-white/5 hover:text-white transition-colors" href="#">
+<span class="material-symbols-outlined">logout</span>
+<span class="font-medium">Logout</span>
+</a>
+</div>
+</div>
+</div>
+</body></html>

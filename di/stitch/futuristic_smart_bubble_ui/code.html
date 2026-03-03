@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Futuristic Smart Bubble UI</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    colors: {
+                        "primary": "#f98006",
+                        "background-light": "#f8f7f5",
+                        "background-dark": "#23190f",
+                    },
+                    fontFamily: {
+                        "display": ["Space Grotesk", "sans-serif"]
+                    },
+                    borderRadius: {"DEFAULT": "1rem", "lg": "2rem", "xl": "3rem", "full": "9999px"},
+                    backgroundImage: {
+                        'glow-radial': 'radial-gradient(circle at center, var(--tw-gradient-stops))',
+                    }
+                },
+            },
+        }
+    </script>
+<style>
+        /* Custom styles for neon effects that tailwind utilities might miss */
+        .neon-text {
+            text-shadow: 0 0 10px rgba(249, 128, 6, 0.5);
+        }
+        .neon-box {
+            box-shadow: 0 0 15px rgba(249, 128, 6, 0.15);
+        }
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.03);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        /* Custom shape for the 3D burger pill */
+        .pill-3d {
+            background: linear-gradient(135deg, #ffffff 0%, #a1a1aa 100%);
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+        }
+    </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-background-light dark:bg-black font-display overflow-x-hidden selection:bg-primary selection:text-white">
+<!-- Main Container -->
+<!-- Note: Using black explicitly for OLED requirement, overriding theme default brown for this specific high-contrast view -->
+<div class="relative flex h-screen w-full flex-col bg-black text-white overflow-hidden">
+<!-- Ambient Background Glow -->
+<div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] bg-primary/10 rounded-full blur-[100px] pointer-events-none z-0"></div>
+<div class="absolute top-0 w-full h-32 bg-gradient-to-b from-primary/10 to-transparent pointer-events-none z-0"></div>
+<!-- Header -->
+<header class="relative z-10 flex items-center justify-between p-6">
+<button class="flex size-10 items-center justify-center rounded-full glass-panel text-white transition hover:bg-white/10">
+<span class="material-symbols-outlined text-[20px]">arrow_back</span>
+</button>
+<h2 class="text-sm font-bold tracking-[0.2em] uppercase text-white/50">Smart Control</h2>
+<button class="flex size-10 items-center justify-center rounded-full glass-panel text-white transition hover:bg-white/10">
+<span class="material-symbols-outlined text-[20px]">settings</span>
+</button>
+</header>
+<!-- Main Content: Macro View -->
+<main class="relative z-10 flex-1 flex flex-col items-center justify-center w-full px-6">
+<!-- Context Labels Top -->
+<div class="flex items-center gap-2 mb-12 opacity-80">
+<span class="size-2 rounded-full bg-primary animate-pulse"></span>
+<span class="text-xs font-medium tracking-widest text-primary uppercase">Live Monitoring</span>
+</div>
+<!-- The Smart Bubble Component -->
+<div class="relative flex items-center justify-center size-[320px]">
+<!-- Orbital Data Points (Decorative) -->
+<div class="absolute inset-0 animate-[spin_10s_linear_infinite] opacity-30 pointer-events-none">
+<div class="absolute top-0 left-1/2 -translate-x-1/2 w-0.5 h-2 bg-white/20"></div>
+<div class="absolute bottom-0 left-1/2 -translate-x-1/2 w-0.5 h-2 bg-white/20"></div>
+<div class="absolute left-0 top-1/2 -translate-y-1/2 w-2 h-0.5 bg-white/20"></div>
+<div class="absolute right-0 top-1/2 -translate-y-1/2 w-2 h-0.5 bg-white/20"></div>
+</div>
+<!-- Progress Ring Glow (Blur layer) -->
+<div class="absolute inset-0 rounded-full border border-primary/20 blur-md"></div>
+<!-- Progress Ring SVG -->
+<svg class="absolute inset-0 size-full -rotate-90 drop-shadow-[0_0_8px_rgba(249,128,6,0.6)]">
+<!-- Track -->
+<circle cx="160" cy="160" fill="none" r="140" stroke="rgba(255,255,255,0.05)" stroke-width="2"></circle>
+<!-- Progress (75% of circumference ~880 is approx 660) -->
+<circle class="transition-all duration-1000 ease-out" cx="160" cy="160" fill="none" r="140" stroke="#f98006" stroke-dasharray="880" stroke-dashoffset="220" stroke-linecap="round" stroke-width="6"></circle>
+</svg>
+<!-- 75% Indicator Tag -->
+<div class="absolute top-[10%] right-[10%] bg-[#1a1a1a] border border-primary/40 px-3 py-1.5 rounded-full shadow-[0_0_15px_rgba(249,128,6,0.3)] z-20 flex items-center gap-2 transform translate-x-2 -translate-y-2">
+<span class="text-primary text-sm font-bold font-display tracking-tight neon-text">75%</span>
+</div>
+<!-- Main Glass Bubble -->
+<div class="relative size-56 rounded-full glass-panel shadow-[inset_0_0_40px_rgba(0,0,0,0.5)] flex items-center justify-center group overflow-hidden">
+<!-- Inner sheen/reflection -->
+<div class="absolute inset-0 bg-gradient-to-br from-white/10 via-transparent to-transparent opacity-50 pointer-events-none"></div>
+<!-- 3D Burger Icon Construction -->
+<div class="flex flex-col gap-3 relative z-10 transform transition-transform duration-500 group-hover:scale-110">
+<!-- Top Line -->
+<div class="w-16 h-2.5 rounded-full pill-3d"></div>
+<!-- Middle Line -->
+<div class="w-16 h-2.5 rounded-full pill-3d ml-2"></div> <!-- Slight offset for style -->
+<!-- Bottom Line -->
+<div class="w-16 h-2.5 rounded-full pill-3d"></div>
+</div>
+<!-- Inner status text (hidden initially or subtle) -->
+<div class="absolute bottom-8 text-[10px] font-bold tracking-[0.2em] text-white/30 uppercase">Menu</div>
+</div>
+</div>
+<!-- System Status Text -->
+<div class="mt-12 text-center flex flex-col gap-2">
+<h1 class="text-3xl font-bold text-white tracking-tight">System Ready</h1>
+<p class="text-white/40 text-sm font-normal max-w-[240px] leading-relaxed mx-auto">
+                    Operating at nominal capacity. All systems are secure.
+                </p>
+</div>
+<!-- Stats Grid (Micro) -->
+<div class="mt-12 grid grid-cols-3 gap-4 w-full max-w-sm">
+<!-- Stat 1 -->
+<div class="flex flex-col items-center gap-1 p-3 rounded-2xl border border-white/5 bg-white/[0.02]">
+<span class="text-[10px] uppercase tracking-wider text-white/40">CPU</span>
+<span class="text-lg font-bold text-white">32%</span>
+</div>
+<!-- Stat 2 -->
+<div class="flex flex-col items-center gap-1 p-3 rounded-2xl border border-primary/20 bg-primary/[0.05] relative overflow-hidden">
+<div class="absolute inset-0 bg-primary/5 blur-xl"></div>
+<span class="text-[10px] uppercase tracking-wider text-primary">RAM</span>
+<span class="text-lg font-bold text-primary relative z-10">1.2G</span>
+</div>
+<!-- Stat 3 -->
+<div class="flex flex-col items-center gap-1 p-3 rounded-2xl border border-white/5 bg-white/[0.02]">
+<span class="text-[10px] uppercase tracking-wider text-white/40">NET</span>
+<span class="text-lg font-bold text-white">50ms</span>
+</div>
+</div>
+</main>
+<!-- Footer / Interaction Hint -->
+<footer class="relative z-10 p-8 flex justify-center">
+<div class="flex flex-col items-center gap-2 animate-pulse">
+<span class="material-symbols-outlined text-white/20 text-2xl">touch_app</span>
+<p class="text-[10px] uppercase tracking-[0.2em] text-white/30 font-semibold">Press and Hold to Edit</p>
+</div>
+</footer>
+</div>
+</body></html>

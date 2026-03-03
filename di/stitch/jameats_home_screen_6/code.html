@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html class="light" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Vendor Menu Management</title>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    colors: {
+                        "primary": "#ff6a00",
+                        "background-light": "#f8f7f5",
+                        "background-dark": "#23170f",
+                    },
+                    fontFamily: {
+                        "display": ["Inter", "sans-serif"]
+                    },
+                    borderRadius: {"DEFAULT": "1rem", "lg": "2rem", "xl": "3rem", "full": "9999px"},
+                },
+            },
+        }
+    </script>
+<style>
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none; 
+            scrollbar-width: none; 
+        }.material-symbols-outlined {
+            font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+        }
+        .material-symbols-outlined.filled {
+            font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+        }.toggle-checkbox:checked {
+            right: 0;
+            border-color: #ff6a00;
+        }
+        .toggle-checkbox:checked + .toggle-label {
+            background-color: #ff6a00;
+        }.sr-only-input {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip: rect(0, 0, 0, 0);
+            border: 0;
+        }
+    </style>
+<style>
+        body {
+          min-height: max(884px, 100dvh);
+        }
+    </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-background-light dark:bg-background-dark font-display text-[#1d130c] dark:text-[#f8f7f5] antialiased selection:bg-primary selection:text-white">
+<div class="relative flex min-h-screen w-full flex-col overflow-x-hidden pb-28 max-w-md mx-auto shadow-2xl bg-background-light dark:bg-background-dark">
+<header class="sticky top-0 z-30 bg-background-light/95 dark:bg-background-dark/95 backdrop-blur-md transition-colors duration-300 border-b border-gray-200/50 dark:border-gray-800/50">
+<div class="flex items-center justify-between px-6 pt-6 pb-4">
+<button class="group relative">
+<div class="h-10 w-10 rounded-full p-[1px] bg-gray-200 dark:bg-gray-700">
+<div class="h-full w-full rounded-full bg-white dark:bg-gray-800 overflow-hidden relative">
+<img alt="Profile" class="w-full h-full object-cover" src="https://lh3.googleusercontent.com/aida-public/AB6AXuB3cr5_S0Wace9t22s3APWNdMPpF-ElpWEy666hqyq3mY-8vE4dLmVXiPVknp7_UPs4HwoOIA9xJRTKSnsXJwC2kwzhpXhzXWjzjMKHa1FO4Jmx1vTwjUqs9LBdSulRFm0SySujXGBSqogFK5LW94OILmWIhFmrTkfTMAHiXAMq_2h_bZ3_8TJz7PpYEhOIv5R4xtPlxiBAaG3WBWZ-WYW41-DI32Hg_w6-b0JF-68vIBLD0FgI9prGFjXnyYDp__UgWBa97-cu8t0"/>
+</div>
+</div>
+</button>
+<div class="flex flex-col items-center">
+<span class="text-lg font-extrabold tracking-tight text-gray-900 dark:text-white">Menu Items</span>
+<span class="text-[10px] font-medium text-gray-400 dark:text-gray-500 uppercase tracking-widest">JamEats Vendor</span>
+</div>
+<button class="flex items-center justify-center h-10 w-10 rounded-full bg-primary text-white shadow-lg shadow-primary/30 hover:bg-orange-600 transition-colors active:scale-95">
+<span class="material-symbols-outlined text-[24px]">add</span>
+</button>
+</div>
+<div class="px-6 pb-4">
+<div class="relative group">
+<div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none z-10">
+<span class="material-symbols-outlined text-gray-400 group-focus-within:text-primary transition-colors text-[20px]">search</span>
+</div>
+<input class="block w-full pl-11 pr-4 py-3 bg-white dark:bg-[#2f2016] border border-gray-100 dark:border-[#4a3225] rounded-xl text-gray-900 dark:text-white placeholder-gray-400 font-medium text-sm shadow-sm focus:ring-2 focus:ring-primary/50 focus:border-primary focus:outline-none transition-all" placeholder="Search item name, ID..." type="text"/>
+</div>
+</div>
+<div class="px-6 flex gap-6 border-b border-gray-100 dark:border-[#3d2a1f] text-sm font-medium text-gray-500 dark:text-gray-400">
+<button class="pb-3 text-primary border-b-2 border-primary font-bold">All Items <span class="ml-1 text-xs bg-primary/10 px-1.5 py-0.5 rounded-full">24</span></button>
+<button class="pb-3 hover:text-gray-800 dark:hover:text-gray-200 transition-colors">Active</button>
+<button class="pb-3 hover:text-gray-800 dark:hover:text-gray-200 transition-colors">Sold Out</button>
+</div>
+</header>
+<main class="flex-1 px-4 py-6 flex flex-col gap-4">
+<div class="flex items-center gap-4 p-3 bg-white dark:bg-[#2f2016] rounded-2xl shadow-sm border border-gray-100 dark:border-[#3d2a1f] group">
+<div class="h-16 w-16 shrink-0 rounded-xl overflow-hidden bg-gray-100 relative">
+<img alt="Burger" class="w-full h-full object-cover" src="https://lh3.googleusercontent.com/aida-public/AB6AXuC553dAEcK3J5lFBMoTnb5ZDcjR6TkYfLOzz0lutJSbx-lkteTI_eojDwxqJwD2-MTENw1_-D7JEya197RMlhmT1SwHaYRooTrEuqmjI4dPUxMisDtLlP-zdjjGDHVHc6Mr8Kw0OqUxgu0--EUcGkJ1O4T2rZi2mBSEpfDJR2eEXXWf8aOrF8D9GU81Lxtw5hgRdN15fVfLZrGvPmiaT9TlVFvuwWuYseWCAxyh8uhLR_B3IRRJvFUdOp6ZwriutXlR-GXwZklIyuQ"/>
+</div>
+<div class="flex-1 min-w-0">
+<div class="flex justify-between items-start">
+<h3 class="font-bold text-gray-900 dark:text-white truncate pr-2">Double Cheese Burst</h3>
+<button class="text-gray-300 hover:text-primary transition-colors"><span class="material-symbols-outlined text-[18px]">edit</span></button>
+</div>
+<p class="text-xs text-gray-500 mb-1 truncate">Beef patty, cheddar, lettuce...</p>
+<span class="text-primary font-bold text-sm bg-primary/5 px-2 py-0.5 rounded-lg">450 DA</span>
+</div>
+<div class="flex flex-col items-center gap-1 pl-2 border-l border-gray-100 dark:border-gray-800">
+<label class="flex items-center cursor-pointer relative" for="toggle-1">
+<input checked="" class="sr-only-input peer" id="toggle-1" type="checkbox"/>
+<div class="w-11 h-6 bg-gray-200 dark:bg-gray-700 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-primary/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-green-500"></div>
+</label>
+<span class="text-[9px] font-bold text-green-600 dark:text-green-400 uppercase">Active</span>
+</div>
+</div>
+<div class="flex items-center gap-4 p-3 bg-white dark:bg-[#2f2016] rounded-2xl shadow-sm border border-gray-100 dark:border-[#3d2a1f] group opacity-75">
+<div class="h-16 w-16 shrink-0 rounded-xl overflow-hidden bg-gray-100 relative grayscale">
+<img alt="Pizza" class="w-full h-full object-cover" src="https://lh3.googleusercontent.com/aida-public/AB6AXuC2R9pOrWT8eoFkaTCbIDRakRDFYhTu28S7Al4ANeaIwnWETtEfmq7jJuNTPCVS6yq6KpM-xu_shFTM-iEJXB6VViB0K8VSPpOe9a7SI3QL0_Aq74CuQH4WpHBlFXnsvEhVP_FAXcDT3UfiMH-b9k-VqEKhaa8dgw7HQChh4sHfZZgo5KW5sfoTrsyRE2Rv-zL29hUMspPmiv4ZYURQp2iQWYUfUg8fVSCyUNUAAuOg2gDwvoDzoELc3yQFfpaNKgr0kcdedqQZ_S0"/>
+<div class="absolute inset-0 bg-black/40 flex items-center justify-center">
+<span class="material-symbols-outlined text-white text-lg">block</span>
+</div>
+</div>
+<div class="flex-1 min-w-0">
+<div class="flex justify-between items-start">
+<h3 class="font-bold text-gray-900 dark:text-white truncate pr-2">Pepperoni Feast</h3>
+<button class="text-gray-300 hover:text-primary transition-colors"><span class="material-symbols-outlined text-[18px]">edit</span></button>
+</div>
+<p class="text-xs text-gray-500 mb-1 truncate">Mozzarella, pepperoni, oregano</p>
+<span class="text-gray-400 font-bold text-sm bg-gray-100 dark:bg-gray-800 px-2 py-0.5 rounded-lg">800 DA</span>
+</div>
+<div class="flex flex-col items-center gap-1 pl-2 border-l border-gray-100 dark:border-gray-800">
+<label class="flex items-center cursor-pointer relative" for="toggle-2">
+<input class="sr-only-input peer" id="toggle-2" type="checkbox"/>
+<div class="w-11 h-6 bg-gray-200 dark:bg-gray-700 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-primary/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-green-500"></div>
+</label>
+<span class="text-[9px] font-bold text-gray-400 uppercase">Sold Out</span>
+</div>
+</div>
+<div class="flex items-center gap-4 p-3 bg-white dark:bg-[#2f2016] rounded-2xl shadow-sm border border-gray-100 dark:border-[#3d2a1f] group">
+<div class="h-16 w-16 shrink-0 rounded-xl overflow-hidden bg-gray-100 relative">
+<img alt="Tacos" class="w-full h-full object-cover" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBc0NFeB3GbETCo77KsiJAQhrfwKGKK4bz1Fu-0kD4LJqTy9jXcFmSJiTb372BNjrcyGNIDoIXhSQS549IwjLsIBP9lNwpJaANH2wjyUuetRVf8t9Xb_n0sSibI9VTM6XlR4ssehn-cq91FkA8TQgQ-BqkWziw_SJcfUPeqGp2ECyevOzRYiIPyNK9xnF3f1CUdGFAvDjbEiw98mCtnnFAyPgwSjZVLjxCibRkf7M1yYO3Oq2oBF1fBQgFJUYpqijtATUVLoRiOIwg"/>
+</div>
+<div class="flex-1 min-w-0">
+<div class="flex justify-between items-start">
+<h3 class="font-bold text-gray-900 dark:text-white truncate pr-2">Spicy Beef Tacos</h3>
+<button class="text-gray-300 hover:text-primary transition-colors"><span class="material-symbols-outlined text-[18px]">edit</span></button>
+</div>
+<p class="text-xs text-gray-500 mb-1 truncate">3pcs, salsa verde, onions</p>
+<span class="text-primary font-bold text-sm bg-primary/5 px-2 py-0.5 rounded-lg">600 DA</span>
+</div>
+<div class="flex flex-col items-center gap-1 pl-2 border-l border-gray-100 dark:border-gray-800">
+<label class="flex items-center cursor-pointer relative" for="toggle-3">
+<input checked="" class="sr-only-input peer" id="toggle-3" type="checkbox"/>
+<div class="w-11 h-6 bg-gray-200 dark:bg-gray-700 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-primary/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-green-500"></div>
+</label>
+<span class="text-[9px] font-bold text-green-600 dark:text-green-400 uppercase">Active</span>
+</div>
+</div>
+<div class="flex items-center gap-4 p-3 bg-white dark:bg-[#2f2016] rounded-2xl shadow-sm border border-gray-100 dark:border-[#3d2a1f] group">
+<div class="h-16 w-16 shrink-0 rounded-xl overflow-hidden bg-gray-100 relative">
+<img alt="Sushi" class="w-full h-full object-cover" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBx76ny_IWdxFm2vyeJnRfyk9KrUuyUdrk0toJ4xjrmJBiEt3UVHcyE83EWRykShbCoW1HjOEBDnGb30cxPNfFWBoP5ehebEVAklozl7L9gvBd5N-JuX6MKQzyresnvp_bgO5Acu8-oDjKOmqp5VGHYK9olHdWKICK4yk_m1yzbmEVwV2GXiq3HGRhTR0qjgjIeL3IFDhYAgNLWUjSJX9AoHH8tQamt1eGNm1hwJ_WDVvJF0RpQmNFP2yuImhZzG-87y_SJKRDBGmg"/>
+</div>
+<div class="flex-1 min-w-0">
+<div class="flex justify-between items-start">
+<h3 class="font-bold text-gray-900 dark:text-white truncate pr-2">Sushi Platter Set</h3>
+<button class="text-gray-300 hover:text-primary transition-colors"><span class="material-symbols-outlined text-[18px]">edit</span></button>
+</div>
+<p class="text-xs text-gray-500 mb-1 truncate">Salmon, tuna, avocado rolls</p>
+<span class="text-primary font-bold text-sm bg-primary/5 px-2 py-0.5 rounded-lg">1200 DA</span>
+</div>
+<div class="flex flex-col items-center gap-1 pl-2 border-l border-gray-100 dark:border-gray-800">
+<label class="flex items-center cursor-pointer relative" for="toggle-4">
+<input checked="" class="sr-only-input peer" id="toggle-4" type="checkbox"/>
+<div class="w-11 h-6 bg-gray-200 dark:bg-gray-700 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-primary/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-green-500"></div>
+</label>
+<span class="text-[9px] font-bold text-green-600 dark:text-green-400 uppercase">Active</span>
+</div>
+</div>
+<div class="flex items-center gap-4 p-3 bg-white dark:bg-[#2f2016] rounded-2xl shadow-sm border border-gray-100 dark:border-[#3d2a1f] group">
+<div class="h-16 w-16 shrink-0 rounded-xl overflow-hidden bg-gray-100 relative flex items-center justify-center text-gray-300">
+<span class="material-symbols-outlined text-3xl">lunch_dining</span>
+</div>
+<div class="flex-1 min-w-0">
+<div class="flex justify-between items-start">
+<h3 class="font-bold text-gray-900 dark:text-white truncate pr-2">Chicken Burger</h3>
+<button class="text-gray-300 hover:text-primary transition-colors"><span class="material-symbols-outlined text-[18px]">edit</span></button>
+</div>
+<p class="text-xs text-gray-500 mb-1 truncate">Crispy chicken, mayo</p>
+<span class="text-primary font-bold text-sm bg-primary/5 px-2 py-0.5 rounded-lg">550 DA</span>
+</div>
+<div class="flex flex-col items-center gap-1 pl-2 border-l border-gray-100 dark:border-gray-800">
+<label class="flex items-center cursor-pointer relative" for="toggle-5">
+<input checked="" class="sr-only-input peer" id="toggle-5" type="checkbox"/>
+<div class="w-11 h-6 bg-gray-200 dark:bg-gray-700 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-primary/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-green-500"></div>
+</label>
+<span class="text-[9px] font-bold text-green-600 dark:text-green-400 uppercase">Active</span>
+</div>
+</div>
+</main>
+<div class="fixed bottom-6 left-1/2 -translate-x-1/2 w-[90%] max-w-[380px] bg-white dark:bg-[#2f2016] rounded-full shadow-[0_12px_30px_-8px_rgba(0,0,0,0.15)] p-1.5 flex justify-between items-center z-40 border border-gray-100 dark:border-[#4a3225]">
+<button class="flex-1 flex flex-col items-center justify-center py-2 rounded-full text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors">
+<span class="material-symbols-outlined text-[26px]">grid_view</span>
+<span class="text-[10px] font-medium mt-0.5">Orders</span>
+</button>
+<button class="flex-1 flex flex-col items-center justify-center py-2 rounded-full text-primary bg-primary/5">
+<span class="material-symbols-outlined filled text-[26px]">restaurant_menu</span>
+<span class="text-[10px] font-bold mt-0.5">Menu</span>
+</button>
+<div class="relative -top-6">
+<button class="h-14 w-14 rounded-full bg-gray-900 dark:bg-white text-white dark:text-gray-900 shadow-lg flex items-center justify-center transform hover:scale-105 transition-transform">
+<span class="material-symbols-outlined text-[28px]">bar_chart</span>
+</button>
+</div>
+<button class="flex-1 flex flex-col items-center justify-center py-2 rounded-full text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors">
+<span class="material-symbols-outlined text-[26px]">reviews</span>
+<span class="text-[10px] font-medium mt-0.5">Reviews</span>
+</button>
+<button class="flex-1 flex flex-col items-center justify-center py-2 rounded-full text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors">
+<span class="material-symbols-outlined text-[26px]">storefront</span>
+<span class="text-[10px] font-medium mt-0.5">Shop</span>
+</button>
+</div>
+</div>
+
+</body></html>

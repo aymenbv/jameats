@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html class="light" dir="rtl" lang="ar"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>تتبع الطلب النشط</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@200;300;400;500;700;800;900&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    colors: {
+                        "primary": "#ff6a00",
+                        "background-light": "#f8f7f5",
+                        "background-dark": "#23170f",
+                    },
+                    fontFamily: {
+                        "display": ["Tajawal", "sans-serif"]
+                    },
+                    borderRadius: {
+                        "DEFAULT": "1rem", 
+                        "lg": "2rem", 
+                        "xl": "3rem", 
+                        "full": "9999px"
+                    },
+                },
+            },
+        }
+    </script>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-background-light dark:bg-background-dark font-display antialiased overflow-hidden h-screen w-screen relative">
+<div class="absolute inset-0 z-0 h-full w-full">
+<div class="w-full h-full bg-cover bg-center" data-alt="Map view of city streets with navigation path" data-location="San Francisco" style='background-image: url("https://lh3.googleusercontent.com/aida-public/AB6AXuCJFj4kLL9DkuAiaMtXcmD7qZjKWAnnixOTEflqWW1FENY2qKE-vOEUeB6712-3VFRLY8BkH-NU-Vjww4i9LOkkLkaP58ep_82-dp26eo-GlnbmypA53GCxD_xxtdYAL34E4a20ONs14YV0gTBzBVLql2MgcIU95Z1rrhtinZ3qSGb1l_tUYqiYeQ3JjzmQOcnc2V3n-C2A3PsxT64HFAuQigiL7VXQYZDxj-BlG9knQGGat_Nd5u0UPVwE8qXebMJCzXZiT477BI0");'>
+<div class="absolute inset-0 bg-black/10 dark:bg-black/40"></div>
+</div>
+<div class="absolute top-12 left-4 right-4 flex justify-between items-start z-10 flex-row-reverse">
+<button class="bg-white dark:bg-gray-800 text-gray-900 dark:text-white p-3 rounded-full shadow-lg flex items-center justify-center active:scale-95 transition-transform">
+<span class="material-symbols-outlined transform rotate-180">arrow_back</span>
+</button>
+<button class="bg-white dark:bg-gray-800 text-gray-900 dark:text-white p-3 rounded-full shadow-lg flex items-center justify-center active:scale-95 transition-transform">
+<span class="material-symbols-outlined">help</span>
+</button>
+</div>
+</div>
+<div class="absolute bottom-0 left-0 right-0 z-20 flex flex-col justify-end">
+<div class="bg-white dark:bg-[#1a1a1a] w-full rounded-t-[32px] shadow-[0_-8px_30px_rgba(0,0,0,0.12)] pb-8 pt-2 px-6 flex flex-col gap-6 transform transition-transform duration-300 ease-out">
+<div class="flex items-center justify-center w-full py-2">
+<div class="h-1.5 w-12 rounded-full bg-gray-200 dark:bg-gray-600"></div>
+</div>
+<div class="flex flex-col items-center justify-center text-center -mt-2">
+<div class="relative size-32 mb-4">
+<svg class="size-full -rotate-90" viewBox="0 0 100 100">
+<circle class="text-gray-100 dark:text-gray-800" cx="50" cy="50" fill="none" r="44" stroke="currentColor" stroke-width="6"></circle>
+<circle class="text-primary transition-all duration-1000 ease-out" cx="50" cy="50" fill="none" r="44" stroke="currentColor" stroke-dasharray="276" stroke-dashoffset="69" stroke-linecap="round" stroke-width="6"></circle>
+</svg>
+<div class="absolute inset-0 flex items-center justify-center">
+<div class="bg-primary/10 dark:bg-primary/20 p-3 rounded-full">
+<span class="material-symbols-outlined text-primary text-[32px]">chef_hat</span>
+</div>
+</div>
+</div>
+<h2 class="text-gray-900 dark:text-white text-2xl font-bold leading-tight mb-1">جاري تحضير طلبك...</h2>
+<p class="text-gray-500 dark:text-gray-400 text-sm font-medium">وقت الوصول المقدر: 15 دقيقة</p>
+</div>
+<div class="h-px w-full bg-gray-100 dark:bg-gray-800"></div>
+<div class="flex flex-col gap-4">
+<div class="flex items-center justify-between">
+<h3 class="text-gray-900 dark:text-white text-xl font-bold tracking-tight">طلب رقم #554</h3>
+<span class="text-xs font-semibold px-2.5 py-1 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300">نشط</span>
+</div>
+<div class="flex flex-col gap-3">
+<div class="flex items-center gap-4 p-3 rounded-2xl bg-gray-50 dark:bg-gray-800/50 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors">
+<div class="flex items-center justify-center size-10 rounded-full bg-orange-100 dark:bg-orange-900/30 text-orange-600 dark:text-orange-400 shrink-0">
+<span class="material-symbols-outlined text-[20px]">lunch_dining</span>
+</div>
+<div class="flex-1 min-w-0">
+<p class="text-gray-900 dark:text-white font-medium truncate">1x طاكوس</p>
+<p class="text-gray-500 dark:text-gray-400 text-xs truncate">لحم بقري حار، بدون بصل</p>
+</div>
+<p class="text-gray-900 dark:text-white font-medium text-sm text-left" dir="ltr">$12.50</p>
+</div>
+<div class="flex items-center gap-4 p-3 rounded-2xl bg-gray-50 dark:bg-gray-800/50 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors">
+<div class="flex items-center justify-center size-10 rounded-full bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 shrink-0">
+<span class="material-symbols-outlined text-[20px]">local_drink</span>
+</div>
+<div class="flex-1 min-w-0">
+<p class="text-gray-900 dark:text-white font-medium truncate">1x بيبسي</p>
+<p class="text-gray-500 dark:text-gray-400 text-xs truncate">وسط، مع ثلج</p>
+</div>
+<p class="text-gray-900 dark:text-white font-medium text-sm text-left" dir="ltr">$2.00</p>
+</div>
+</div>
+</div>
+<div class="flex gap-3 pt-2">
+<button class="flex-1 h-14 rounded-full border border-gray-200 dark:border-gray-700 bg-white dark:bg-transparent flex items-center justify-center gap-2 text-gray-900 dark:text-white font-semibold hover:bg-gray-50 dark:hover:bg-gray-800 transition-all active:scale-[0.98]">
+<span class="material-symbols-outlined text-[22px]">call</span>
+                    اتصل بالمطعم
+                </button>
+</div>
+<div class="h-1 w-full"></div>
+</div>
+</div>
+
+</body></html>

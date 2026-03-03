@@ -1,0 +1,275 @@
+@import "tailwindcss";
+
+:root {
+  /* Brand Colors — Cinematic Culinary Luxe */
+  --primary: #22c55e;
+  --primary-light: #4ade80;
+  --primary-dark: #16a34a;
+  --primary-soft: rgba(34, 197, 94, 0.08);
+
+  /* Background Colors */
+  --background: #FAF8F5;
+  /* Ivory / Cream */
+  --surface: #ffffff;
+  --surface-elevated: #ffffff;
+
+  /* Text Colors */
+  --text-primary: #0D0D12;
+  --text-secondary: #6b7280;
+  --text-muted: #9ca3af;
+
+  /* Border & Divider */
+  --border: rgba(13, 13, 18, 0.08);
+  --border-light: rgba(13, 13, 18, 0.04);
+  --divider: rgba(13, 13, 18, 0.06);
+
+  /* Status Colors */
+  --success: #22c55e;
+  --warning: #CC5833;
+  /* Clay / Orange */
+  --error: #ef4444;
+  --info: #3b82f6;
+
+  /* Cinema Shadows */
+  --shadow-xs: 0 2px 4px rgba(0, 0, 0, 0.02);
+  --shadow-sm: 0 4px 8px rgba(0, 0, 0, 0.03);
+  --shadow-md: 0 10px 24px rgba(0, 0, 0, 0.04);
+  --shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.06);
+
+  /* Spacing Scale */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+
+  /* Floating Island Radii */
+  --radius-sm: 1rem;
+  --radius-md: 1.5rem;
+  --radius-lg: 2rem;
+  --radius-xl: 2.5rem;
+  --radius-2xl: 3rem;
+  --radius-full: 9999px;
+}
+
+.dark {
+  --background: #0D0D12;
+  /* Obsidian */
+  --surface: #14141A;
+  --surface-elevated: #1C1C24;
+
+  --text-primary: #FAF8F5;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+
+  --border: rgba(250, 248, 245, 0.08);
+  --border-light: rgba(250, 248, 245, 0.04);
+  --divider: rgba(250, 248, 245, 0.06);
+}
+
+/* ====== Base Styles ====== */
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  font-family: var(--font-inter), 'Helvetica Neue', sans-serif;
+  background: var(--background);
+  color: var(--text-primary);
+  min-height: 100dvh;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.font-drama {
+  font-family: var(--font-playfair), 'Georgia', serif;
+}
+
+::selection {
+  background: var(--primary);
+  color: white;
+}
+
+/* ====== Scrollbar ====== */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* ====== Animations ====== */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.order-card-new {
+  animation: slide-up 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
+}
+
+/* ====== Buttons (Magnetic Cinematic) ====== */
+.btn-primary {
+  background: var(--primary);
+  color: white;
+  padding: 1rem 2rem;
+  border-radius: var(--radius-full);
+  font-weight: 600;
+  transition: all 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-primary::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: linear-gradient(to right, transparent, rgba(255, 255, 255, 0.1), transparent);
+  transform: translateX(-100%);
+  transition: transform 0.5s ease;
+}
+
+.btn-primary:hover {
+  transform: scale(1.03) translateY(-1px);
+  box-shadow: 0 12px 24px rgba(34, 197, 94, 0.25);
+}
+
+.btn-primary:active {
+  transform: scale(0.98);
+}
+
+.btn-primary:hover::before {
+  transform: translateX(100%);
+}
+
+.btn-secondary {
+  background: var(--surface);
+  color: var(--text-primary);
+  padding: 1rem 2rem;
+  border-radius: var(--radius-full);
+  font-weight: 600;
+  transition: all 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border: 1px solid var(--border);
+}
+
+.btn-secondary:hover {
+  background: var(--background);
+  transform: scale(1.03) translateY(-1px);
+  border-color: var(--border-light);
+  box-shadow: var(--shadow-md);
+}
+
+/* ====== Cards (Floating Islands) ====== */
+.card {
+  background: var(--surface);
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--border);
+  transition: all 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  box-shadow: var(--shadow-sm);
+}
+
+.card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-lg);
+}
+
+/* ====== Inputs & Forms ====== */
+input,
+textarea,
+select {
+  background: var(--surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 1rem 1.25rem;
+  transition: all 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-muted);
+}
+
+input:focus,
+textarea:focus,
+select:focus {
+  border-color: var(--primary);
+  outline: none;
+  box-shadow: 0 0 0 4px var(--primary-soft);
+  transform: scale(1.01);
+}
+
+/* ====== Link Hover ====== */
+a {
+  color: inherit;
+  text-decoration: none;
+  transition: transform 0.2s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+}
+
+.hover-lift:hover {
+  transform: translateY(-1px);
+}
+
+/* ====== Glass & Blur ====== */
+.glass {
+  background: rgba(250, 248, 245, 0.7);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-bottom: 1px solid var(--border);
+}
+
+.dark .glass {
+  background: rgba(13, 13, 18, 0.7);
+}
+
+/* Make bottom nav pill shaped */
+.pill-nav {
+  border-radius: var(--radius-full);
+  background: rgba(250, 248, 245, 0.85);
+  backdrop-filter: blur(20px);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-lg);
+}
+
+.dark .pill-nav {
+  background: rgba(20, 20, 26, 0.85);
+}
+
+.safe-bottom {
+  padding-bottom: max(env(safe-area-inset-bottom), 1rem);
+}

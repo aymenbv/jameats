@@ -1,0 +1,324 @@
+'use client'
+
+import { useState, useEffect, useRef } from 'react'
+import Link from 'next/link'
+import Image from 'next/image'
+import gsap from 'gsap'
+import { RestaurantCard } from '@/components'
+import { Search, History, SearchX, Compass, Sparkles, UtensilsCrossed } from 'lucide-react'
+import { supabase } from '@/lib/supabase'
+import { useDebounce } from '@/hooks/useDebounce'
+
+type FilterType = 'all' | 'restaurants' | 'products'
+
+export default function SearchPage() {
+    const [query, setQuery] = useState('')
+    const [activeFilter, setActiveFilter] = useState<FilterType>('all')
+    const [restaurants, setRestaurants] = useState<any[]>([])
+    const [products, setProducts] = useState<any[]>([])
+    const [isLoading, setIsLoading] = useState(false)
+    const [hasSearched, setHasSearched] = useState(false)
+    const containerRef = useRef<HTMLDivElement>(null)
+
+    // Debounce the query by 300ms to avoid hammering the database
+    const debouncedQuery = useDebounce(query.trim(), 300)
+
+    const recentSearches = ['شاورما', 'البيتزا الإيطالية', 'السوشي المعاصر', 'نخبة البرغر']
+    const popularCategories = [
+        { icon: '🍔', label: 'برغر النخبة', count: 23 },
+        { icon: '🍕', label: 'البيتزا الفاخرة', count: 18 },
+        { icon: '🌯', label: 'شاورما مميزة', count: 31 },
+        { icon: '🍜', label: 'آسيوي', count: 12 },
+        { icon: '🍰', label: 'الحلويات الراقية', count: 15 },
+        { icon: '☕', label: 'قهوة مختصة', count: 9 },
+    ]
+
+    // Fetch results from Supabase when the debounced query changes
+    useEffect(() => {
+        const fetchResults = async () => {
+            if (!debouncedQuery) {
+                setRestaurants([])
+                setProducts([])
+                setHasSearched(false)
+                return
+            }
+
+            setIsLoading(true)
+            const searchPattern = `%${debouncedQuery}%`
+
+            // Multi-column search using .or() for broader matching
+            const [restRes, prodRes] = await Promise.all([
+                supabase
+                    .from('restaurants')
+                    .select('*')
+                    .or(`name.ilike.${searchPattern},username.ilike.${searchPattern}`)
+                    .limit(10),
+                supabase
+                    .from('menu_items')
+                    .select('*, restaurants(name)')
+                    .or(`name.ilike.${searchPattern},description.ilike.${searchPattern},category.ilike.${searchPattern}`)
+                    .limit(15)
+            ])
+
+            if (restRes.data) setRestaurants(restRes.data)
+            if (prodRes.data) setProducts(prodRes.data)
+
+            setHasSearched(true)
+            setIsLoading(false)
+        }
+
+        fetchResults()
+    }, [debouncedQuery])
+
+    // GSAP staggered entrance animation
+    useEffect(() => {
+        const ctx = gsap.context(() => {
+            gsap.fromTo('.animate-stagger',
+                { y: 20, opacity: 0 },
+                { y: 0, opacity: 1, duration: 0.6, stagger: 0.05, ease: 'power3.out' }
+            )
+        }, containerRef)
+        return () => ctx.revert()
+    }, [debouncedQuery, activeFilter, isLoading])
+
+    // Determine what's visible based on current filter
+    const visibleRestaurants = (activeFilter === 'all' || activeFilter === 'restaurants') ? restaurants : []
+    const visibleProducts = (activeFilter === 'all' || activeFilter === 'products') ? products : []
+    const totalResults = visibleRestaurants.length + visibleProducts.length
+    const showEmptyState = hasSearched && !isLoading && totalResults === 0
+
+    const renderProducts = () => (
+        <div className="grid grid-cols-1 gap-4 animate-stagger">
+            {visibleProducts.map((product: any) => (
+                <Link key={product.id} href={`/restaurant/${product.restaurant_id}`} className="block">
+                    <div className="card p-3 flex gap-4 group transition-all duration-300 hover:shadow-[var(--shadow-md)] hover:border-[var(--primary-light)] border border-[var(--border)] bg-[var(--surface)] rounded-[1.5rem]">
+                        {product.image_url ? (
+                            <div className="relative w-20 h-20 rounded-[1.2rem] overflow-hidden shrink-0 border border-[var(--border)] shadow-sm">
+                                <Image src={product.image_url} alt={product.name} fill className="object-cover group-hover:scale-110 transition-transform duration-500" />
+                            </div>
+                        ) : (
+                            <div className="relative w-20 h-20 rounded-[1.2rem] bg-[var(--background)] shrink-0 flex items-center justify-center border border-[var(--border)]">
+                                <UtensilsCrossed size={24} className="text-[var(--text-muted)]" />
+                            </div>
+                        )}
+                        <div className="flex-1 min-w-0 py-1 flex flex-col justify-center">
+                            <h3 className="font-bold text-base font-drama tracking-tight text-[var(--text-primary)] group-hover:text-[var(--primary)] transition-colors line-clamp-1">{product.name}</h3>
+                            {product.description && (
+                                <p className="text-[11px] font-medium text-[var(--text-muted)] mt-0.5 line-clamp-1">{product.description}</p>
+                            )}
+                            <div className="flex items-center justify-between mt-1.5">
+                                <p className="font-bold text-sm text-[var(--primary)] font-drama" dir="ltr">{product.price_da} DZD</p>
+                                {product.restaurants?.name && (
+                                    <span className="text-[10px] font-bold text-[var(--text-muted)] bg-[var(--background)] px-2 py-0.5 rounded-full border border-[var(--border)]">
+                                        {product.restaurants.name}
+                                    </span>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                </Link>
+            ))}
+        </div>
+    )
+
+    const renderRestaurants = () => (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 animate-stagger">
+            {visibleRestaurants.map((rest: any) => (
+                <RestaurantCard key={rest.id} restaurant={rest} />
+            ))}
+        </div>
+    )
+
+    return (
+        <div ref={containerRef} className="min-h-screen px-6 pt-8 bg-[var(--background)]">
+            <h1 className="text-3xl font-bold font-drama tracking-tight text-[var(--text-primary)] mb-6 animate-stagger">
+                اكتشف المذاق الأرقى
+            </h1>
+
+            {/* Search Input */}
+            <div className="relative mb-6 animate-stagger group">
+                <div className="absolute inset-y-0 right-0 pr-5 flex items-center pointer-events-none">
+                    <Search size={20} className="text-[var(--text-muted)] group-focus-within:text-[var(--primary)] transition-colors" />
+                </div>
+                <input
+                    type="text"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="ابحث عن مطاعم، أطباق، أو فئات..."
+                    className="w-full pl-5 pr-14 py-4 bg-[var(--surface)] rounded-[2rem] border border-[var(--border)] focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary-soft)] outline-none transition-all text-sm font-medium shadow-[var(--shadow-sm)] hover:shadow-[var(--shadow-md)]"
+                    autoFocus
+                />
+            </div>
+
+            {/* Filter Tabs / Pills */}
+            <div className="flex gap-2 mb-8 overflow-x-auto no-scrollbar pb-1 animate-stagger">
+                {[
+                    { id: 'all' as FilterType, label: 'الكل', count: restaurants.length + products.length },
+                    { id: 'restaurants' as FilterType, label: 'المطاعم', count: restaurants.length },
+                    { id: 'products' as FilterType, label: 'المنتجات', count: products.length }
+                ].map(filter => (
+                    <button
+                        key={filter.id}
+                        onClick={() => setActiveFilter(filter.id)}
+                        className={`px-6 py-2.5 rounded-full text-xs font-bold whitespace-nowrap transition-all duration-300 flex items-center gap-2 ${activeFilter === filter.id
+                                ? 'bg-[var(--text-primary)] text-[var(--background)] shadow-[var(--shadow-md)]'
+                                : 'bg-[var(--surface)] text-[var(--text-secondary)] border border-[var(--border)] hover:border-[var(--text-primary)] hover:text-[var(--text-primary)]'
+                            }`}
+                    >
+                        {filter.label}
+                        {hasSearched && debouncedQuery && (
+                            <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${activeFilter === filter.id
+                                    ? 'bg-[var(--background)]/20'
+                                    : 'bg-[var(--background)] border border-[var(--border)]'
+                                }`}>
+                                {filter.count}
+                            </span>
+                        )}
+                    </button>
+                ))}
+            </div>
+
+            {/* Content Area */}
+            {!debouncedQuery ? (
+                <>
+                    {/* Recent Searches */}
+                    <section className="mb-10">
+                        <div className="flex items-center justify-between mb-4 animate-stagger">
+                            <h2 className="font-bold text-xs uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-2">
+                                <History size={16} />
+                                سجل البحث المميز
+                            </h2>
+                            <button className="text-[var(--primary)] text-[11px] font-bold uppercase tracking-wider hover:text-[var(--text-primary)] transition-colors">مسح السجل</button>
+                        </div>
+                        <div className="flex flex-wrap gap-2.5">
+                            {recentSearches.map((term, idx) => (
+                                <button
+                                    key={idx}
+                                    onClick={() => setQuery(term)}
+                                    className="animate-stagger px-4 py-2 bg-[var(--surface)] border border-[var(--border)] rounded-full text-xs font-bold text-[var(--text-secondary)] transition-all hover:-translate-y-1 hover:border-[var(--text-primary)] hover:text-[var(--text-primary)] shadow-sm"
+                                >
+                                    {term}
+                                </button>
+                            ))}
+                        </div>
+                    </section>
+
+                    {/* Popular Categories */}
+                    <section className="pb-10">
+                        <h2 className="font-bold text-xs uppercase tracking-wider text-[var(--text-muted)] mb-4 animate-stagger flex items-center gap-2">
+                            <Compass size={16} />
+                            استكشف التصنيفات
+                        </h2>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                            {popularCategories.map((cat, idx) => (
+                                <button
+                                    key={idx}
+                                    onClick={() => setQuery(cat.label)}
+                                    className="animate-stagger group bg-[var(--surface)] p-4 rounded-[1.5rem] flex flex-col items-center justify-center gap-2 border border-[var(--border)] transition-all duration-300 hover:-translate-y-1 hover:shadow-[var(--shadow-md)] hover:border-[var(--primary-light)]"
+                                >
+                                    <div className="text-3xl group-hover:scale-110 transition-transform duration-300">
+                                        {cat.icon}
+                                    </div>
+                                    <span className="font-bold text-xs mt-1 text-[var(--text-primary)] group-hover:text-[var(--primary)] transition-colors">{cat.label}</span>
+                                    <span className="text-[10px] font-medium tracking-wide text-[var(--text-muted)]">{cat.count} منشأة</span>
+                                </button>
+                            ))}
+                        </div>
+                    </section>
+                </>
+            ) : isLoading ? (
+                /* Loading State */
+                <div className="animate-stagger text-center py-20 flex flex-col items-center justify-center">
+                    <div className="w-12 h-12 border-4 border-[var(--primary-soft)] border-t-[var(--primary)] rounded-full animate-spin mb-5" />
+                    <p className="text-[var(--text-secondary)] font-bold text-sm tracking-wide">جاري البحث عن الأفضل...</p>
+                    <p className="text-[10px] text-[var(--text-muted)] mt-1 tracking-widest uppercase">يتم مسح المطاعم والوجبات</p>
+                </div>
+            ) : showEmptyState ? (
+                /* Enhanced Empty State */
+                <div className="animate-stagger text-center py-16 flex flex-col items-center justify-center">
+                    <div className="relative mb-8">
+                        <div className="w-28 h-28 bg-[var(--surface)] border-2 border-dashed border-[var(--border)] rounded-[2.5rem] flex items-center justify-center shadow-[var(--shadow-sm)]">
+                            <SearchX size={40} className="text-[var(--text-muted)]" strokeWidth={1.5} />
+                        </div>
+                        <div className="absolute -top-2 -right-2 w-8 h-8 bg-[var(--primary-soft)] rounded-full flex items-center justify-center border border-[var(--primary-light)]">
+                            <Sparkles size={14} className="text-[var(--primary)]" />
+                        </div>
+                    </div>
+                    <h3 className="text-[var(--text-primary)] font-drama text-2xl mb-3 italic tracking-tight">
+                        لم نعثر على &quot;{debouncedQuery}&quot;
+                    </h3>
+                    <p className="text-sm font-medium text-[var(--text-secondary)] mb-2 max-w-xs">
+                        لم نجد مطاعم أو وجبات بهذا الاسم في قاعدة بياناتنا.
+                    </p>
+                    <p className="text-[11px] text-[var(--text-muted)] tracking-wide mb-8 max-w-xs">
+                        💡 جرّب كلمات بحث مختلفة مثل &quot;بيتزا&quot;، &quot;شاورما&quot;، أو اسم مطعم معين
+                    </p>
+                    <div className="flex flex-wrap gap-2 justify-center">
+                        {['شاورما', 'بيتزا', 'برغر', 'سوشي'].map((suggestion, idx) => (
+                            <button
+                                key={idx}
+                                onClick={() => setQuery(suggestion)}
+                                className="px-4 py-2 bg-[var(--primary-soft)] text-[var(--primary)] rounded-full text-xs font-bold transition-all hover:bg-[var(--primary)] hover:text-white hover:scale-105 active:scale-95 border border-[var(--primary-light)]"
+                            >
+                                {suggestion}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+            ) : (
+                /* Results */
+                <div className="pb-10 space-y-8">
+                    {/* Restaurants Section */}
+                    {visibleRestaurants.length > 0 && (
+                        <div>
+                            {activeFilter === 'all' && (
+                                <h2 className="text-sm font-bold tracking-tight text-[var(--text-primary)] mb-4 flex items-center gap-2 animate-stagger">
+                                    🍽️ المطاعم
+                                    <span className="text-[10px] font-bold text-[var(--text-muted)] bg-[var(--background)] px-2 py-0.5 rounded-full border border-[var(--border)]">
+                                        {visibleRestaurants.length}
+                                    </span>
+                                </h2>
+                            )}
+                            {renderRestaurants()}
+                        </div>
+                    )}
+
+                    {/* Products Section */}
+                    {visibleProducts.length > 0 && (
+                        <div>
+                            {activeFilter === 'all' && (
+                                <h2 className="text-sm font-bold tracking-tight text-[var(--text-primary)] mb-4 flex items-center gap-2 animate-stagger">
+                                    🍔 المنتجات والوجبات
+                                    <span className="text-[10px] font-bold text-[var(--text-muted)] bg-[var(--background)] px-2 py-0.5 rounded-full border border-[var(--border)]">
+                                        {visibleProducts.length}
+                                    </span>
+                                </h2>
+                            )}
+                            {renderProducts()}
+                        </div>
+                    )}
+
+                    {/* Per-filter empty states */}
+                    {activeFilter === 'restaurants' && visibleRestaurants.length === 0 && (
+                        <div className="text-center py-12 animate-stagger">
+                            <div className="w-16 h-16 bg-[var(--surface)] border border-dashed border-[var(--border)] rounded-[1.5rem] flex items-center justify-center mx-auto mb-4">
+                                <SearchX size={24} className="text-[var(--text-muted)]" />
+                            </div>
+                            <p className="text-sm font-bold text-[var(--text-primary)] mb-1">لا توجد مطاعم تطابق بحثك</p>
+                            <p className="text-[11px] text-[var(--text-muted)]">جرّب تبديل الفلتر إلى &quot;المنتجات&quot; أو &quot;الكل&quot;</p>
+                        </div>
+                    )}
+                    {activeFilter === 'products' && visibleProducts.length === 0 && (
+                        <div className="text-center py-12 animate-stagger">
+                            <div className="w-16 h-16 bg-[var(--surface)] border border-dashed border-[var(--border)] rounded-[1.5rem] flex items-center justify-center mx-auto mb-4">
+                                <SearchX size={24} className="text-[var(--text-muted)]" />
+                            </div>
+                            <p className="text-sm font-bold text-[var(--text-primary)] mb-1">لا توجد وجبات تطابق بحثك</p>
+                            <p className="text-[11px] text-[var(--text-muted)]">جرّب تبديل الفلتر إلى &quot;المطاعم&quot; أو &quot;الكل&quot;</p>
+                        </div>
+                    )}
+                </div>
+            )}
+        </div>
+    )
+}

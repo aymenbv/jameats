@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html class="light" dir="rtl" lang="ar"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>السلة والدفع</title>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@200;300;400;500;700;800;900&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    colors: {
+                        "primary": "#ff6a00",
+                        "background-light": "#f8f7f5",
+                        "background-dark": "#23170f",
+                    },
+                    fontFamily: {
+                        "display": ["Tajawal", "sans-serif"]
+                    },
+                    borderRadius: {"DEFAULT": "1rem", "lg": "2rem", "xl": "3rem", "full": "9999px"},
+                },
+            },
+        }
+    </script>
+<style>
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none; 
+            scrollbar-width: none; 
+        }
+        .material-symbols-outlined {
+            font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+        }
+        .material-symbols-outlined.filled {
+            font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+        }
+        body {
+            min-height: max(884px, 100dvh);
+        }
+    </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-background-light dark:bg-background-dark font-display text-[#1d130c] dark:text-[#f8f7f5] antialiased selection:bg-primary selection:text-white">
+<div class="relative flex min-h-screen w-full flex-col overflow-x-hidden pb-48 max-w-md mx-auto shadow-2xl bg-background-light dark:bg-background-dark">
+<header class="flex items-center justify-between px-6 pt-6 pb-4 sticky top-0 z-30 bg-background-light/90 dark:bg-background-dark/90 backdrop-blur-md">
+<button class="h-10 w-10 rounded-full bg-white dark:bg-[#2f2016] shadow-sm flex items-center justify-center text-gray-800 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-[#3d2a1f] transition-colors border border-gray-100 dark:border-[#4a3225]">
+<span class="material-symbols-outlined text-[20px] rotate-180">arrow_back</span>
+</button>
+<h1 class="text-lg font-bold tracking-tight">السلة والدفع</h1>
+<button class="h-10 w-10 flex items-center justify-center text-gray-800 dark:text-gray-200">
+<span class="material-symbols-outlined text-[20px]">more_horiz</span>
+</button>
+</header>
+<section class="px-6 py-2">
+<div class="flex bg-gray-200 dark:bg-[#2f2016] p-1.5 rounded-full relative shadow-inner">
+<button class="flex-1 py-2.5 rounded-full text-sm font-bold z-10 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 transition-colors">
+                استلام
+            </button>
+<button class="flex-1 py-2.5 rounded-full text-sm font-bold z-10 bg-white dark:bg-[#4a3225] text-primary shadow-sm transition-all transform scale-[1.02]">
+                توصيل
+            </button>
+</div>
+</section>
+<section class="px-6 py-6">
+<h2 class="text-xs font-bold text-gray-400 dark:text-gray-500 uppercase mb-3">التوصيل إلى</h2>
+<div class="flex items-center justify-between p-4 bg-white dark:bg-[#2f2016] rounded-2xl shadow-sm border border-transparent dark:border-[#4a3225] mb-3">
+<div class="flex items-center gap-4">
+<div class="h-10 w-10 rounded-full bg-orange-100 dark:bg-orange-900/20 flex items-center justify-center text-primary shrink-0">
+<span class="material-symbols-outlined text-[20px]">home_pin</span>
+</div>
+<div>
+<p class="text-sm font-bold text-gray-900 dark:text-white">المنزل</p>
+<p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5 line-clamp-1">شارع ديدوش مراد، الجزائر</p>
+</div>
+</div>
+<button class="text-primary font-bold text-xs bg-primary/10 px-3 py-1.5 rounded-full hover:bg-primary hover:text-white transition-colors">
+                تعديل
+            </button>
+</div>
+<button class="w-full flex items-center justify-center gap-2 py-3.5 rounded-2xl border-2 border-dashed border-primary/30 text-primary font-bold text-sm hover:bg-primary/5 transition-colors bg-white/50 dark:bg-[#2f2016]/50">
+<span class="material-symbols-outlined text-[20px]">my_location</span>
+            مشاركة الموقع
+        </button>
+</section>
+<section class="px-6 pb-6">
+<h2 class="text-xs font-bold text-gray-400 dark:text-gray-500 uppercase mb-3">تفاصيل الطلب</h2>
+<div class="flex flex-col gap-4">
+<div class="flex gap-4 items-center bg-white dark:bg-[#2f2016] p-3 rounded-2xl shadow-sm border border-transparent dark:border-[#4a3225]">
+<div class="h-20 w-20 rounded-xl overflow-hidden shrink-0 bg-gray-100 relative group">
+<img alt="Burger" class="h-full w-full object-cover" src="https://lh3.googleusercontent.com/aida-public/AB6AXuC553dAEcK3J5lFBMoTnb5ZDcjR6TkYfLOzz0lutJSbx-lkteTI_eojDwxqJwD2-MTENw1_-D7JEya197RMlhmT1SwHaYRooTrEuqmjI4dPUxMisDtLlP-zdjjGDHVHc6Mr8Kw0OqUxgu0--EUcGkJ1O4T2rZi2mBSEpfDJR2eEXXWf8aOrF8D9GU81Lxtw5hgRdN15fVfLZrGvPmiaT9TlVFvuwWuYseWCAxyh8uhLR_B3IRRJvFUdOp6ZwriutXlR-GXwZklIyuQ"/>
+</div>
+<div class="flex-1">
+<div class="flex justify-between items-start">
+<h3 class="font-bold text-gray-900 dark:text-white text-sm leading-tight">دبل تشيز برجر</h3>
+<span class="text-primary font-bold text-sm">550 د.ج</span>
+</div>
+<p class="text-xs text-gray-500 dark:text-gray-400 mt-1">جبن إضافي، بدون بصل</p>
+<div class="flex items-center justify-end mt-2">
+<div class="flex items-center gap-3 bg-gray-50 dark:bg-[#23170f] px-2 py-1 rounded-lg border border-gray-100 dark:border-[#3d2a1f]">
+<button class="text-gray-400 hover:text-primary transition-colors text-lg font-bold leading-none w-5 h-5 flex items-center justify-center pb-0.5">-</button>
+<span class="text-xs font-bold text-gray-900 dark:text-white min-w-[10px] text-center">1</span>
+<button class="text-gray-400 hover:text-primary transition-colors text-lg font-bold leading-none w-5 h-5 flex items-center justify-center pb-0.5">+</button>
+</div>
+</div>
+</div>
+</div>
+<div class="flex gap-4 items-center bg-white dark:bg-[#2f2016] p-3 rounded-2xl shadow-sm border border-transparent dark:border-[#4a3225]">
+<div class="h-20 w-20 rounded-xl overflow-hidden shrink-0 bg-gray-100 relative">
+<img alt="Tacos" class="h-full w-full object-cover" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBc0NFeB3GbETCo77KsiJAQhrfwKGKK4bz1Fu-0kD4LJqTy9jXcFmSJiTb372BNjrcyGNIDoIXhSQS549IwjLsIBP9lNwpJaANH2wjyUuetRVf8t9Xb_n0sSibI9VTM6XlR4ssehn-cq91FkA8TQgQ-BqkWziw_SJcfUPeqGp2ECyevOzRYiIPyNK9xnF3f1CUdGFAvDjbEiw98mCtnnFAyPgwSjZVLjxCibRkf7M1yYO3Oq2oBF1fBQgFJUYpqijtATUVLoRiOIwg"/>
+</div>
+<div class="flex-1">
+<div class="flex justify-between items-start">
+<h3 class="font-bold text-gray-900 dark:text-white text-sm leading-tight">تاكو لحم حار</h3>
+<span class="text-primary font-bold text-sm">850 د.ج</span>
+</div>
+<p class="text-xs text-gray-500 dark:text-gray-400 mt-1">3 قطع، صلصة خضراء</p>
+<div class="flex items-center justify-end mt-2">
+<div class="flex items-center gap-3 bg-gray-50 dark:bg-[#23170f] px-2 py-1 rounded-lg border border-gray-100 dark:border-[#3d2a1f]">
+<button class="text-gray-400 hover:text-primary transition-colors text-lg font-bold leading-none w-5 h-5 flex items-center justify-center pb-0.5">-</button>
+<span class="text-xs font-bold text-gray-900 dark:text-white min-w-[10px] text-center">2</span>
+<button class="text-gray-400 hover:text-primary transition-colors text-lg font-bold leading-none w-5 h-5 flex items-center justify-center pb-0.5">+</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+</section>
+<section class="px-6 pb-6">
+<h2 class="text-xs font-bold text-gray-400 dark:text-gray-500 uppercase mb-3">طريقة الدفع</h2>
+<div class="flex flex-col gap-3">
+<label class="group flex items-center justify-between p-4 bg-white dark:bg-[#2f2016] rounded-2xl shadow-sm border border-transparent dark:border-[#4a3225] opacity-60 grayscale hover:grayscale-0 hover:opacity-100 transition-all cursor-pointer">
+<div class="flex items-center gap-3">
+<span class="material-symbols-outlined text-gray-400 group-hover:text-primary transition-colors">credit_card</span>
+<span class="font-bold text-sm text-gray-900 dark:text-white">بطاقة ائتمان</span>
+</div>
+<div class="h-5 w-5 rounded-full border-2 border-gray-300 dark:border-gray-600"></div>
+</label>
+<label class="flex items-center justify-between p-4 bg-white dark:bg-[#2f2016] rounded-2xl shadow-lg shadow-primary/5 border-2 border-primary/40 cursor-pointer relative overflow-hidden">
+<div class="absolute inset-0 bg-primary/5 pointer-events-none"></div>
+<div class="flex items-center gap-3 relative z-10">
+<div class="p-2 bg-primary/10 rounded-full text-primary">
+<span class="material-symbols-outlined text-[20px] filled">payments</span>
+</div>
+<div class="flex flex-col">
+<span class="font-bold text-sm text-gray-900 dark:text-white">الدفع عند الاستلام</span>
+<span class="text-[10px] text-gray-500 dark:text-gray-400">ادفع عند الاستلام</span>
+</div>
+</div>
+<div class="h-5 w-5 rounded-full border-[5px] border-primary bg-white relative z-10"></div>
+</label>
+</div>
+</section>
+<section class="px-6 pb-6">
+<div class="p-4 rounded-2xl border border-gray-100 dark:border-[#4a3225] bg-white/50 dark:bg-[#2f2016]/50">
+<div class="flex justify-between items-center mb-2">
+<span class="text-xs font-medium text-gray-500">المجموع الفرعي</span>
+<span class="text-sm font-bold text-gray-900 dark:text-white">2,250 د.ج</span>
+</div>
+<div class="flex justify-between items-center mb-2">
+<span class="text-xs font-medium text-gray-500">رسوم التوصيل</span>
+<span class="text-sm font-bold text-gray-900 dark:text-white">200 د.ج</span>
+</div>
+<div class="my-2 border-t border-dashed border-gray-200 dark:border-gray-700"></div>
+<div class="flex justify-between items-center">
+<span class="text-sm font-bold text-gray-900 dark:text-white">المجموع</span>
+<span class="text-base font-black text-primary">2,450 د.ج</span>
+</div>
+</div>
+</section>
+<div class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md bg-white dark:bg-[#23170f] shadow-[0_-10px_40px_rgba(0,0,0,0.08)] p-6 rounded-t-[2.5rem] z-40 border-t border-gray-100 dark:border-[#3d2a1f]">
+<div class="flex flex-col gap-4">
+<div class="flex justify-between items-end px-2">
+<div>
+<p class="text-xs text-gray-500 dark:text-gray-400 font-medium mb-1">المبلغ الإجمالي</p>
+<p class="text-3xl font-black text-gray-900 dark:text-white tracking-tight">2,450<span class="text-primary text-lg mr-1 align-baseline">د.ج</span></p>
+</div>
+</div>
+<button class="w-full bg-primary hover:bg-orange-600 text-white font-bold py-4 rounded-2xl shadow-xl shadow-primary/30 flex items-center justify-center gap-2 transition-all transform active:scale-95 text-lg">
+<span>تأكيد الطلب</span>
+<span class="material-symbols-outlined text-[24px] rotate-180">arrow_forward_ios</span>
+</button>
+</div>
+</div>
+</div>
+
+</body></html>

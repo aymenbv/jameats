@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+
+<html class="light" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>JamEats - Home Screen (Dynamic &amp; Compact)</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    colors: {
+                        "primary": "#ff6a00",
+                        "background-light": "#f8f7f5",
+                        "background-dark": "#23170f",
+                    },
+                    fontFamily: {
+                        "display": ["Inter", "sans-serif"]
+                    },
+                    borderRadius: {"DEFAULT": "1rem", "lg": "2rem", "xl": "3rem", "full": "9999px"},
+                },
+            },
+        }
+    </script>
+<style>
+        /* Custom scrollbar hiding */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+    </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-background-light dark:bg-background-dark font-display text-gray-900 dark:text-gray-100 min-h-screen pb-24 relative selection:bg-primary/30">
+<!-- Sticky Header -->
+<header class="sticky top-0 z-40 bg-background-light/95 dark:bg-background-dark/95 backdrop-blur-md border-b border-gray-200 dark:border-gray-800 transition-colors duration-200">
+<div class="px-4 py-3 flex items-center gap-3">
+<!-- Search Bar -->
+<div class="flex-1 flex items-center bg-white dark:bg-gray-800 rounded-full shadow-sm border border-gray-100 dark:border-gray-700 h-11 px-4 transition-colors">
+<span class="material-symbols-outlined text-primary text-[20px] mr-2">search</span>
+<input class="bg-transparent border-none text-sm w-full focus:ring-0 placeholder:text-gray-400 dark:placeholder:text-gray-500 text-gray-800 dark:text-gray-200 p-0" placeholder="Craving something specific?" type="text"/>
+<button class="flex items-center justify-center text-gray-400 dark:text-gray-500 hover:text-primary transition-colors">
+<span class="material-symbols-outlined text-[20px]">tune</span>
+</button>
+</div>
+<!-- User Avatar -->
+<div class="size-10 rounded-full bg-gray-200 dark:bg-gray-700 overflow-hidden shrink-0 border-2 border-white dark:border-gray-800 shadow-sm cursor-pointer hover:opacity-80 transition-opacity">
+<img alt="User Profile" class="w-full h-full object-cover" data-alt="User profile picture" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCKQZaxngyWGE-zM1z0-P85q6a1xNxP5F5ZvTgOeV06_f5CU-R08DGLgGcudb6uDmqU9MQizorRgp7MYlcWI9mDiS1ZNhQe9bqoag0R1qmiJUQqE6Q4g1VEcQFq3oBewmEWfWPYuMc9t4zTQ2t_7QURk0MSkdKXSEAm-Itvavdtvf3VtZeDLbzFlViZrUzbcLC2okoOB5Sd39Moo6IQlbIP-pNwvY9BEcBLaZ_VmTvdkVhTnQe6zS-2F-amAdHFMsqMrNYXUC5EPqI"/>
+</div>
+</div>
+</header>
+<!-- Scrollable Content -->
+<main class="space-y-6 pt-4">
+<!-- Quick Category Rail -->
+<section class="overflow-x-auto no-scrollbar pl-4">
+<div class="flex gap-4 min-w-min pr-4">
+<!-- Item 1 -->
+<div class="flex flex-col items-center gap-1.5 min-w-[64px] group cursor-pointer">
+<div class="size-16 bg-white dark:bg-gray-800 rounded-full flex items-center justify-center shadow-sm border border-gray-100 dark:border-gray-700 group-hover:border-primary/50 group-hover:bg-primary/5 transition-all">
+<span class="text-2xl filter drop-shadow-sm">🍕</span>
+</div>
+<span class="text-xs font-medium text-gray-700 dark:text-gray-300 group-hover:text-primary transition-colors">Pizza</span>
+</div>
+<!-- Item 2 -->
+<div class="flex flex-col items-center gap-1.5 min-w-[64px] group cursor-pointer">
+<div class="size-16 bg-white dark:bg-gray-800 rounded-full flex items-center justify-center shadow-sm border border-gray-100 dark:border-gray-700 group-hover:border-primary/50 group-hover:bg-primary/5 transition-all">
+<span class="text-2xl filter drop-shadow-sm">🍔</span>
+</div>
+<span class="text-xs font-medium text-gray-700 dark:text-gray-300 group-hover:text-primary transition-colors">Burger</span>
+</div>
+<!-- Item 3 -->
+<div class="flex flex-col items-center gap-1.5 min-w-[64px] group cursor-pointer">
+<div class="size-16 bg-white dark:bg-gray-800 rounded-full flex items-center justify-center shadow-sm border border-gray-100 dark:border-gray-700 group-hover:border-primary/50 group-hover:bg-primary/5 transition-all">
+<span class="text-2xl filter drop-shadow-sm">🌯</span>
+</div>
+<span class="text-xs font-medium text-gray-700 dark:text-gray-300 group-hover:text-primary transition-colors">Shawarma</span>
+</div>
+<!-- Item 4 -->
+<div class="flex flex-col items-center gap-1.5 min-w-[64px] group cursor-pointer">
+<div class="size-16 bg-white dark:bg-gray-800 rounded-full flex items-center justify-center shadow-sm border border-gray-100 dark:border-gray-700 group-hover:border-primary/50 group-hover:bg-primary/5 transition-all">
+<span class="text-2xl filter drop-shadow-sm">🍣</span>
+</div>
+<span class="text-xs font-medium text-gray-700 dark:text-gray-300 group-hover:text-primary transition-colors">Sushi</span>
+</div>
+<!-- Item 5 -->
+<div class="flex flex-col items-center gap-1.5 min-w-[64px] group cursor-pointer">
+<div class="size-16 bg-white dark:bg-gray-800 rounded-full flex items-center justify-center shadow-sm border border-gray-100 dark:border-gray-700 group-hover:border-primary/50 group-hover:bg-primary/5 transition-all">
+<span class="text-2xl filter drop-shadow-sm">🥗</span>
+</div>
+<span class="text-xs font-medium text-gray-700 dark:text-gray-300 group-hover:text-primary transition-colors">Vegan</span>
+</div>
+</div>
+</section>
+<!-- Mini-Hero Carousel -->
+<section class="overflow-x-auto no-scrollbar pl-4">
+<div class="flex gap-3 min-w-min pr-4">
+<!-- Card 1 -->
+<div class="relative w-64 h-32 rounded-lg overflow-hidden shrink-0 group cursor-pointer">
+<div class="absolute inset-0 bg-cover bg-center transition-transform duration-500 group-hover:scale-110" data-alt="Delicious pizza with melted cheese" style="background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuA9dLBiqYjd1Z8WXngHX4uUU8XahO5xGGDTT3NI0qoczRXV4XPbEhz9VjQL2p_LV9ZblNEY8w42BwmuzlcZQFjDgEx3GnximN3ulL_zGF1kmjOiKje6a7cPMa758Ai-NZ-0FqNbrS_NlOebZBpWbTRH1nPU0dgDa7npjYBteboHBBD7CNrzBAQ1EzNxpcss3SM0A39xO8Kph9ZB1jBCXOAVQysJIxzWK0RCvYX5tENA1LGuKxZG0sTyN5Pir89cBRxmlKezSHFESqc');"></div>
+<div class="absolute inset-0 bg-gradient-to-r from-black/80 via-black/40 to-transparent"></div>
+<div class="absolute inset-0 p-4 flex flex-col justify-center items-start">
+<span class="bg-primary text-white text-[10px] font-bold px-2 py-0.5 rounded-full mb-1 uppercase tracking-wider">Promo</span>
+<h3 class="text-white font-bold text-lg leading-tight w-3/4">50% off Lunch</h3>
+<p class="text-gray-200 text-xs mt-1">Limited time only</p>
+</div>
+</div>
+<!-- Card 2 -->
+<div class="relative w-64 h-32 rounded-lg overflow-hidden shrink-0 group cursor-pointer">
+<div class="absolute inset-0 bg-cover bg-center transition-transform duration-500 group-hover:scale-110" data-alt="Gourmet burger with fries" style="background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuCfZnAQRybK1e4_dKG7l7FqJaXUsslFO48e-ieHPC65bbo60J6hBjOchn9DU8K-soAG5yRl8J5rW7wKef17zWXmEVW5fK1eaO1HyQWd6DmViYv_on2Kt5E8Cv0FZykM7b8aDE5YpdxuHfYxplkBY51ZvRd_6mhfOW6a7OvtkXUWQYhr8KK-63bEB-ZZgNkW4vlZ9uOu7BmmMAQ6ueXNJ5H_X0L4wICRQhUQ2Htblg7pDDAQdbnHiGLRuS43msqVD6KWvmftJaZsSWg');"></div>
+<div class="absolute inset-0 bg-gradient-to-r from-black/80 via-black/40 to-transparent"></div>
+<div class="absolute inset-0 p-4 flex flex-col justify-center items-start">
+<span class="bg-blue-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-full mb-1 uppercase tracking-wider">Free</span>
+<h3 class="text-white font-bold text-lg leading-tight w-3/4">Free Delivery</h3>
+<p class="text-gray-200 text-xs mt-1">Min order 500 DA</p>
+</div>
+</div>
+<!-- Card 3 -->
+<div class="relative w-64 h-32 rounded-lg overflow-hidden shrink-0 group cursor-pointer">
+<div class="absolute inset-0 bg-cover bg-center transition-transform duration-500 group-hover:scale-110" data-alt="Two meat balls in a plate" style="background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuArXQRg1HBw7ZqcQdU188RJOBhOFkLfu-bN1auJO8W3CyWoJoRS9ADuz78Fl47MkMp6gAR-BNknWafVYb74Dmpm7XutaCfw7-WjVoO4znxtEHeZ0wgH02ZoqLRtWYfql1sg7UspFoSwSugn03M8ceHGGjvRn02y805O51PtwowRf7j_ma97mGpOBc0dgAvkFeXchQOQmpGLTXhNR1n64LFhCmiPc9GMqdGU32OBa7GY3b3AKZMHAxmPco5tAa9jlWzbmGCUyaTtJ1I');"></div>
+<div class="absolute inset-0 bg-gradient-to-r from-black/80 via-black/40 to-transparent"></div>
+<div class="absolute inset-0 p-4 flex flex-col justify-center items-start">
+<span class="bg-green-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-full mb-1 uppercase tracking-wider">Deal</span>
+<h3 class="text-white font-bold text-lg leading-tight w-3/4">BOGO Burgers</h3>
+<p class="text-gray-200 text-xs mt-1">Tasty treats for two</p>
+</div>
+</div>
+</div>
+</section>
+<!-- Nearby Favorites -->
+<section class="px-4">
+<div class="flex items-center justify-between mb-2">
+<h2 class="text-lg font-bold text-gray-900 dark:text-white">Nearby Favorites</h2>
+<button class="text-primary text-sm font-medium hover:underline">View All</button>
+</div>
+<div class="flex flex-col gap-3">
+<!-- Restaurant Item 1 -->
+<div class="flex items-center gap-3 bg-white dark:bg-gray-800 p-2.5 rounded-[1.2rem] shadow-sm border border-gray-100 dark:border-gray-700/50 hover:shadow-md transition-shadow group">
+<div class="h-16 w-16 bg-gray-200 rounded-[1rem] bg-cover bg-center shrink-0" data-alt="Juicy burger close up" style="background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuBtzTmVskvBX4EbN-rh-r5XQq1W8h9l3RtAo5wkwKrP8xDnqQIaql3O3nRo5PaJ8L74hB1V9fRQTfOSz2Ce-MpmZJbzezixLtmcW3E410qx5YhH-Ip3ZlvQG4ODEHVjUzI6ueAPEdBlI4DmqkaZtcgP6GM0gApkCBWwhzNkzTBPT3xypKDN4Spd2Xb9aGMu-st_DbgcdsLd4nSDR47Y9XVuG2hm6STlb-m1kz50uapaPKsIAWyxMZVGZ_Qna-zBOQoF0ysxSLHuM2c');"></div>
+<div class="flex-1 min-w-0">
+<div class="flex justify-between items-start mb-0.5">
+<h3 class="font-semibold text-gray-900 dark:text-white truncate pr-2">Sizzle Burger</h3>
+<span class="text-xs font-semibold bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 px-1.5 py-0.5 rounded">4.8 ★</span>
+</div>
+<p class="text-xs text-gray-500 dark:text-gray-400 truncate">Burgers • Fast Food</p>
+<div class="flex items-center gap-2 mt-1">
+<span class="text-[11px] font-medium text-gray-500 dark:text-gray-400 flex items-center gap-0.5">
+<span class="material-symbols-outlined text-[14px]">schedule</span> 15-20 min
+                            </span>
+<span class="text-[11px] font-medium text-primary bg-primary/10 px-1.5 py-0.5 rounded-full">1200 DA</span>
+</div>
+</div>
+<button class="size-9 rounded-full bg-gray-100 dark:bg-gray-700 hover:bg-primary hover:text-white text-primary dark:text-primary transition-colors flex items-center justify-center shrink-0 shadow-sm active:scale-95">
+<span class="material-symbols-outlined text-[20px] dark:text-white">add</span>
+</button>
+</div>
+<!-- Restaurant Item 2 -->
+<div class="flex items-center gap-3 bg-white dark:bg-gray-800 p-2.5 rounded-[1.2rem] shadow-sm border border-gray-100 dark:border-gray-700/50 hover:shadow-md transition-shadow group">
+<div class="h-16 w-16 bg-gray-200 rounded-[1rem] bg-cover bg-center shrink-0" data-alt="Fried chicken bucket" style="background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuBdI16Du4Vzs8QwFjivbdfvUBw5wbdaxGbpfByWL5rQrjk_exo2lnn5HHNFiFjb34RnX-ZFhigMalpBX5tjjgNLFvcx1jDiqSIF1ul8hrte3GnymBGcnIY04J1__-hulq7i6ENEMfjTqWjYLcP6YISHKt3VmLAkFCQ0dC6l0RdcGXEIMLdL-16PCkTTr2TZz2RI_RaVIHznLmEQJsZPHXhNd22ia3mNO7c5PEr9WpunhkPEpAB4yfyCg6EAkQDF5w8AOY35XwYK3wM');"></div>
+<div class="flex-1 min-w-0">
+<div class="flex justify-between items-start mb-0.5">
+<h3 class="font-semibold text-gray-900 dark:text-white truncate pr-2">Al-Baik Express</h3>
+<span class="text-xs font-semibold bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 px-1.5 py-0.5 rounded">4.5 ★</span>
+</div>
+<p class="text-xs text-gray-500 dark:text-gray-400 truncate">Chicken • Halal</p>
+<div class="flex items-center gap-2 mt-1">
+<span class="text-[11px] font-medium text-gray-500 dark:text-gray-400 flex items-center gap-0.5">
+<span class="material-symbols-outlined text-[14px]">schedule</span> 25-30 min
+                            </span>
+<span class="text-[11px] font-medium text-primary bg-primary/10 px-1.5 py-0.5 rounded-full">800 DA</span>
+</div>
+</div>
+<button class="size-9 rounded-full bg-gray-100 dark:bg-gray-700 hover:bg-primary hover:text-white text-primary dark:text-primary transition-colors flex items-center justify-center shrink-0 shadow-sm active:scale-95">
+<span class="material-symbols-outlined text-[20px] dark:text-white">add</span>
+</button>
+</div>
+<!-- Restaurant Item 3 -->
+<div class="flex items-center gap-3 bg-white dark:bg-gray-800 p-2.5 rounded-[1.2rem] shadow-sm border border-gray-100 dark:border-gray-700/50 hover:shadow-md transition-shadow group">
+<div class="h-16 w-16 bg-gray-200 rounded-[1rem] bg-cover bg-center shrink-0" data-alt="Authentic italian pizza" style="background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuAR8zyfACKvifYZ8JSZX3VmAxdKGGpL60YZQ8FMxA3KyTQULMVjEDRYv-D4MlLQC-7aJKLQ1ze5LN5kDkTCjsQQJYTRdivIESRqpS_xbyQ4-A6Gkg1YIJDU-lHOI3Po8UCLanWliqadNdmdMN7MUS4dadR27Im5n53CKU8TEbdVFVqLxwdr8rRtbBkBfqgV0T3kvramJ6FTCtxvhGz-s2JhGDNXDwteqxaW7cJ5U5ZuULG_nzaNrsX00OCIUbebUp4O4pf8txiXOQU');"></div>
+<div class="flex-1 min-w-0">
+<div class="flex justify-between items-start mb-0.5">
+<h3 class="font-semibold text-gray-900 dark:text-white truncate pr-2">Pizza Roma</h3>
+<span class="text-xs font-semibold bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 px-1.5 py-0.5 rounded">4.2 ★</span>
+</div>
+<p class="text-xs text-gray-500 dark:text-gray-400 truncate">Italian • Pizza</p>
+<div class="flex items-center gap-2 mt-1">
+<span class="text-[11px] font-medium text-gray-500 dark:text-gray-400 flex items-center gap-0.5">
+<span class="material-symbols-outlined text-[14px]">schedule</span> 20-25 min
+                            </span>
+<span class="text-[11px] font-medium text-primary bg-primary/10 px-1.5 py-0.5 rounded-full">1500 DA</span>
+</div>
+</div>
+<button class="size-9 rounded-full bg-gray-100 dark:bg-gray-700 hover:bg-primary hover:text-white text-primary dark:text-primary transition-colors flex items-center justify-center shrink-0 shadow-sm active:scale-95">
+<span class="material-symbols-outlined text-[20px] dark:text-white">add</span>
+</button>
+</div>
+<!-- Restaurant Item 4 -->
+<div class="flex items-center gap-3 bg-white dark:bg-gray-800 p-2.5 rounded-[1.2rem] shadow-sm border border-gray-100 dark:border-gray-700/50 hover:shadow-md transition-shadow group">
+<div class="h-16 w-16 bg-gray-200 rounded-[1rem] bg-cover bg-center shrink-0" data-alt="Traditional shawarma wrap" style="background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuD6GCitwejFTXcL9MVdFZiKsGgARiaTQ288jHIodOkqT0Tv6lZrQjm4KEEs5HVbh8C7zPfTE9zNWLtUgIl1q9QL0eQTvoB9U9q9A_1A946pAQc0WrJr4ZtlKF5NkmcXXooyLPhUsX3MR4dNSvt1lry2pIvITl7YXaaEaJKZhiWKf3m2Yl9Ktym7RaVG65lNm29x5v70BZG_3UTyC3m3GgYNZ30Opld_5z9LgHN9_OPwAKUwq4aDF-ncJM25_xY2muHqIiAuvB0cIMU');"></div>
+<div class="flex-1 min-w-0">
+<div class="flex justify-between items-start mb-0.5">
+<h3 class="font-semibold text-gray-900 dark:text-white truncate pr-2">Wrap It Up</h3>
+<span class="text-xs font-semibold bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 px-1.5 py-0.5 rounded">4.6 ★</span>
+</div>
+<p class="text-xs text-gray-500 dark:text-gray-400 truncate">Wraps • Mediterranean</p>
+<div class="flex items-center gap-2 mt-1">
+<span class="text-[11px] font-medium text-gray-500 dark:text-gray-400 flex items-center gap-0.5">
+<span class="material-symbols-outlined text-[14px]">schedule</span> 10-15 min
+                            </span>
+<span class="text-[11px] font-medium text-primary bg-primary/10 px-1.5 py-0.5 rounded-full">600 DA</span>
+</div>
+</div>
+<button class="size-9 rounded-full bg-gray-100 dark:bg-gray-700 hover:bg-primary hover:text-white text-primary dark:text-primary transition-colors flex items-center justify-center shrink-0 shadow-sm active:scale-95">
+<span class="material-symbols-outlined text-[20px] dark:text-white">add</span>
+</button>
+</div>
+</div>
+</section>
+<!-- Spacer for Bottom Nav and Bubble -->
+<div class="h-24"></div>
+</main>
+<!-- Smart Bubble (Floating Order Tracker) -->
+<div class="fixed bottom-24 right-4 z-40 animate-in fade-in slide-in-from-bottom-4 duration-500">
+<div class="bg-primary text-white shadow-lg rounded-full pl-4 pr-1 py-1 flex items-center gap-3 backdrop-blur-sm bg-opacity-95 max-w-[90vw] cursor-pointer hover:scale-105 transition-transform">
+<div class="flex flex-col">
+<span class="text-[10px] uppercase font-bold tracking-wide opacity-80">Order #293</span>
+<span class="text-xs font-semibold flex items-center gap-1">
+                    Picking up... 
+                    <span class="inline-block size-1.5 bg-white rounded-full animate-pulse"></span>
+</span>
+</div>
+<div class="bg-white/20 rounded-full h-8 px-3 flex items-center justify-center font-bold text-xs whitespace-nowrap">
+                4 min
+            </div>
+</div>
+</div>
+<!-- Bottom Navigation -->
+<nav class="fixed bottom-0 w-full bg-white dark:bg-gray-900 border-t border-gray-200 dark:border-gray-800 pb-safe pt-2 z-50">
+<div class="flex justify-around items-center h-16">
+<a class="flex flex-col items-center gap-1 text-primary w-1/4" href="#">
+<span class="material-symbols-outlined text-[24px] fill-current">home</span>
+<span class="text-[10px] font-medium">Home</span>
+</a>
+<a class="flex flex-col items-center gap-1 text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 w-1/4 transition-colors" href="#">
+<span class="material-symbols-outlined text-[24px]">favorite</span>
+<span class="text-[10px] font-medium">Saved</span>
+</a>
+<a class="flex flex-col items-center gap-1 text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 w-1/4 transition-colors" href="#">
+<span class="material-symbols-outlined text-[24px]">receipt_long</span>
+<span class="text-[10px] font-medium">Orders</span>
+</a>
+<a class="flex flex-col items-center gap-1 text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 w-1/4 transition-colors" href="#">
+<span class="material-symbols-outlined text-[24px]">person</span>
+<span class="text-[10px] font-medium">Profile</span>
+</a>
+</div>
+</nav>
+<!-- Safe area padding for newer iPhones -->
+<style>
+        .pb-safe {
+            padding-bottom: env(safe-area-inset-bottom, 20px);
+        }
+    </style>
+</body></html>

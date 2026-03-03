@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Midnight Algiers Home Screen</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    colors: {
+                        "primary": "#8720ee",
+                        "accent-yellow": "#FFD700", // Cyber Yellow approximation
+                        "background-light": "#f7f6f8", // Not used in this specific design but required by prompt rules
+                        "background-dark": "#000000",
+                        "surface-dark": "#111111",
+                    },
+                    fontFamily: {
+                        "display": ["Space Grotesk", "sans-serif"]
+                    },
+                    borderRadius: {
+                        "DEFAULT": "1rem",
+                        "lg": "1.5rem",
+                        "xl": "2rem",
+                        "full": "9999px"
+                    },
+                    boxShadow: {
+                        "neon-purple": "0 0 15px rgba(135, 32, 238, 0.5)",
+                        "neon-yellow": "0 0 10px rgba(255, 215, 0, 0.4)",
+                    }
+                },
+            },
+        }
+    </script>
+<style>
+        body {
+            background-color: #000000;
+        }
+        .hide-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .hide-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+    </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-background-light dark:bg-background-dark font-display text-white min-h-screen flex flex-col relative overflow-hidden">
+<!-- Header & Search -->
+<header class="sticky top-0 z-40 bg-[#000000]/80 backdrop-blur-md pt-6 pb-2 px-4 flex flex-col gap-4 border-b border-white/5">
+<!-- User & Location -->
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-3">
+<div class="h-10 w-10 rounded-full border-2 border-primary p-0.5 relative overflow-hidden">
+<img alt="User Profile" class="h-full w-full rounded-full object-cover" data-alt="User profile portrait" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCOAwNQuVBl9faZ5hj6DxL_vTlP0618qzuAfiDPOuau7O3TXdC-kU5EtD_nBWOxNyDmg9sO-9dmme5IEc3rp8oV73VITCiM2MjNIO8CxsDpBEE43nvfpP3wE9q_m1oZ5T5l73iRkjSNCE0UpJq7_86Nl1SHCXWJ_KCUGs7z874QGOIDfbEhEsZwPZZkGOlRzxKa4o6-xDAveuchzntY0TgaGFtKvY8VMDrY6lbLu81NHepW9ZobUiq3RkVXfQiPuFG0n_2_wPnMVd0"/>
+</div>
+<div class="flex flex-col">
+<span class="text-xs text-gray-400 font-medium tracking-wide uppercase">Delivering to</span>
+<div class="flex items-center gap-1 text-primary font-bold leading-none">
+<span>Algiers, Casbah</span>
+<span class="material-symbols-outlined text-[20px]">expand_more</span>
+</div>
+</div>
+</div>
+<button class="relative h-10 w-10 rounded-full bg-surface-dark flex items-center justify-center text-white hover:bg-white/10 transition-colors">
+<span class="material-symbols-outlined">notifications</span>
+<span class="absolute top-2 right-2 h-2.5 w-2.5 rounded-full bg-accent-yellow shadow-neon-yellow animate-pulse"></span>
+</button>
+</div>
+<!-- Search Bar -->
+<div class="relative w-full group">
+<div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-primary">
+<span class="material-symbols-outlined">search</span>
+</div>
+<input class="block w-full pl-11 pr-4 py-3.5 bg-surface-dark border-none rounded-full text-white placeholder-gray-500 focus:ring-2 focus:ring-primary shadow-neon-purple transition-all duration-300" placeholder="Search for midnight cravings..." type="text"/>
+<div class="absolute inset-y-0 right-0 pr-2 flex items-center">
+<button class="p-2 text-gray-400 hover:text-white">
+<span class="material-symbols-outlined">tune</span>
+</button>
+</div>
+</div>
+</header>
+<!-- Main Scrollable Content -->
+<main class="flex-1 overflow-y-auto pb-32 hide-scrollbar">
+<!-- Flash Deals Carousel -->
+<section class="mt-6 pl-4">
+<div class="flex items-center justify-between pr-4 mb-3">
+<h2 class="text-xl font-bold tracking-tight text-white flex items-center gap-2">
+                    Flash Deals <span class="material-symbols-outlined text-accent-yellow animate-pulse">bolt</span>
+</h2>
+<a class="text-sm font-medium text-primary" href="#">See all</a>
+</div>
+<div class="flex gap-4 overflow-x-auto pb-6 pr-4 hide-scrollbar snap-x">
+<!-- Deal Card 1 -->
+<div class="snap-center shrink-0 w-[85%] relative rounded-2xl overflow-hidden aspect-[2/1] group">
+<div class="absolute inset-0 bg-cover bg-center transition-transform duration-700 group-hover:scale-105" data-alt="Juicy neon burger close-up" style="background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuCkNH0fp3iFmFs7rvPUd8aRcv6ShbL8ymXN6UbIby58uhnR1ZW4-_fefj3GJOdjuTjEVaiuiP_HFVC-I1gWQG3wW0IUmnDG568qsmmCVNvLZl6iBY60g6xP2hrm-X-AXmUIM-oWV0RtkSrnqzIEKmD5ecg2d1Edj3wnDlDN7fLeMkoxa2Y2PkFRfeb-XMGZaXENasoZF2O3hGaf7H29-VMt6ZnxTjwwiJyT5-B9V1pQJLbCF56I-7Ce5CaARQ5_jqnRowFJaUw-tcw');"></div>
+<div class="absolute inset-0 bg-gradient-to-t from-black via-black/40 to-transparent"></div>
+<div class="absolute bottom-0 left-0 right-0 p-5 flex flex-col justify-end h-full">
+<div class="bg-accent-yellow text-black text-xs font-bold px-2 py-1 rounded w-fit mb-2">50% OFF</div>
+<h3 class="text-2xl font-bold leading-tight mb-1 text-white">Late Night Munchies</h3>
+<div class="flex items-center justify-between mt-2">
+<span class="text-sm text-gray-300 flex items-center gap-1">
+<span class="material-symbols-outlined text-base">timer</span> Ends in 20m
+                            </span>
+<button class="bg-primary text-white px-4 py-2 rounded-full text-sm font-bold shadow-neon-purple hover:bg-primary/80 transition-colors">
+                                Order Now
+                            </button>
+</div>
+</div>
+</div>
+<!-- Deal Card 2 -->
+<div class="snap-center shrink-0 w-[85%] relative rounded-2xl overflow-hidden aspect-[2/1] group">
+<div class="absolute inset-0 bg-cover bg-center transition-transform duration-700 group-hover:scale-105" data-alt="Spicy noodles glowing steam" style="background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuB0sW4CtDhTxaUIOA1NeFM9Xdn5wjazpXG-SxocVWBvyKVvScUccTW_NzR76ZVjEBXuR9Pxd2YkLfn5C8jR693DcIfwrx1Iske6yIen0pYZDBS3ZWooTWdWMuH1uVkVM8gPeEFZqw2iUoTsjbY2Y7FJ1rgl52--LgsfnpbG6fr30BMaP65rQ162-1LnlWFhOnXQgCHVg03Ef15yKELdkY2Tm1e7KBz_tHwRn5OcX1DqhtO78VzZkyktvB-MeTOfqy1hjuBJfVUXN0M');"></div>
+<div class="absolute inset-0 bg-gradient-to-t from-black via-black/40 to-transparent"></div>
+<div class="absolute bottom-0 left-0 right-0 p-5 flex flex-col justify-end h-full">
+<div class="bg-primary text-white text-xs font-bold px-2 py-1 rounded w-fit mb-2">BOGO FREE</div>
+<h3 class="text-2xl font-bold leading-tight mb-1 text-white">Neon Noodle Bar</h3>
+<div class="flex items-center justify-between mt-2">
+<span class="text-sm text-gray-300 flex items-center gap-1">
+<span class="material-symbols-outlined text-base">timer</span> Ends in 45m
+                            </span>
+<button class="bg-white/10 backdrop-blur-md border border-white/20 text-white px-4 py-2 rounded-full text-sm font-bold hover:bg-white/20 transition-colors">
+                                View
+                            </button>
+</div>
+</div>
+</div>
+</div>
+</section>
+<!-- Categories / Filters -->
+<section class="px-4 mb-6">
+<div class="flex gap-3 overflow-x-auto hide-scrollbar pb-2">
+<button class="flex items-center gap-2 px-4 py-2.5 bg-primary rounded-full text-white shadow-neon-purple whitespace-nowrap">
+<span class="material-symbols-outlined text-[20px]">restaurant</span>
+<span class="text-sm font-bold">All</span>
+</button>
+<button class="flex items-center gap-2 px-4 py-2.5 bg-surface-dark border border-white/5 rounded-full text-gray-300 whitespace-nowrap hover:bg-white/5 transition-colors">
+<span class="material-symbols-outlined text-[20px]">local_pizza</span>
+<span class="text-sm font-medium">Fast Food</span>
+</button>
+<button class="flex items-center gap-2 px-4 py-2.5 bg-surface-dark border border-white/5 rounded-full text-gray-300 whitespace-nowrap hover:bg-white/5 transition-colors">
+<span class="material-symbols-outlined text-[20px]">ramen_dining</span>
+<span class="text-sm font-medium">Cyber-Grill</span>
+</button>
+<button class="flex items-center gap-2 px-4 py-2.5 bg-surface-dark border border-white/5 rounded-full text-gray-300 whitespace-nowrap hover:bg-white/5 transition-colors">
+<span class="material-symbols-outlined text-[20px]">icecream</span>
+<span class="text-sm font-medium">Sweets</span>
+</button>
+</div>
+</section>
+<!-- Restaurant List -->
+<section class="px-4 flex flex-col gap-6">
+<h2 class="text-xl font-bold tracking-tight text-white">Open Now</h2>
+<!-- Restaurant Card 1 -->
+<div class="flex flex-col gap-3 group">
+<div class="relative h-48 w-full rounded-2xl overflow-hidden">
+<img alt="Cyber Grill Food" class="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" data-alt="Barbecue grill smoke dark background" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBmtK5q6nDEKPyS6_VxHMr_H1V1vO5aGe7hJTUL53X3QQwX_EkGt4rYxoGfi0sYggaleVdjDYKjDvlss1gRud4M2ZrDytMychUFJWKMKO0AXQmvzMlBpT9ht6cMutHQcy8T3ZXweNRqBQHgcFg_Od7B_HCNsqNRYz7rwODLv4XJCTBUB7L9dm6t5SHyVaZQSbANj1A7GrRRuFVT1Qox9AgeADkzG0jD9rlnXx6cZ-HzsRupy_hDfn4_OoodYjJbNy7nFI5iBk2iu30"/>
+<div class="absolute top-3 right-3 bg-black/60 backdrop-blur-md px-2 py-1 rounded-lg flex items-center gap-1 border border-white/10">
+<span class="text-xs font-bold text-white">20-30 min</span>
+</div>
+<div class="absolute bottom-3 left-3 flex gap-2">
+<span class="bg-primary/90 text-white text-[10px] font-bold px-2 py-0.5 rounded-full backdrop-blur-sm uppercase tracking-wider">Featured</span>
+</div>
+</div>
+<div class="flex flex-col gap-1">
+<div class="flex justify-between items-start">
+<h3 class="text-lg font-bold text-white">Casbah Cyber-Grill</h3>
+<div class="flex items-center gap-1 bg-surface-dark px-1.5 py-0.5 rounded-md border border-white/5">
+<span class="text-xs font-bold text-white">4.9</span>
+<span class="material-symbols-outlined text-[14px] text-accent-yellow fill-current">star</span>
+</div>
+</div>
+<div class="flex items-center gap-2 text-sm text-gray-400">
+<span>$$</span>
+<span class="w-1 h-1 rounded-full bg-gray-600"></span>
+<span>Grill</span>
+<span class="w-1 h-1 rounded-full bg-gray-600"></span>
+<span>Spicy</span>
+<span class="w-1 h-1 rounded-full bg-gray-600"></span>
+<span class="flex items-center gap-1 text-primary">
+<span class="material-symbols-outlined text-[14px]">local_shipping</span> Free
+                        </span>
+</div>
+</div>
+</div>
+<!-- Restaurant Card 2 -->
+<div class="flex flex-col gap-3 group">
+<div class="relative h-48 w-full rounded-2xl overflow-hidden">
+<img alt="Pizza slice neon" class="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" data-alt="Pizza slice dark moody lighting" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAK8PCKvgc8kvBHGI_LsuFczI3npHIFYudRxP3MbSmdgDSQOE6-hhNyL0Cz92FwYoit_ITEp6f35RvJe6SaIt3NqX9N73LRLQN1w64JXZW-3KZIhreNvyhyZkNRdsB_7cK5g5VQU7cJ70vF-2R6Gd65lDlw7qINlkzMP8Fw8j7l3A6dWKv-io_rNK3Xp9LtELugW_1h-hT1H_RfvZK6RGI7L6bgwhQXuKl2ObpTkjU-_qAvY7YIvzRmKVsi5ekJD7usKkiB6c0usrs"/>
+<div class="absolute top-3 right-3 bg-black/60 backdrop-blur-md px-2 py-1 rounded-lg flex items-center gap-1 border border-white/10">
+<span class="text-xs font-bold text-white">35-45 min</span>
+</div>
+</div>
+<div class="flex flex-col gap-1">
+<div class="flex justify-between items-start">
+<h3 class="text-lg font-bold text-white">Neon Slice</h3>
+<div class="flex items-center gap-1 bg-surface-dark px-1.5 py-0.5 rounded-md border border-white/5">
+<span class="text-xs font-bold text-white">4.5</span>
+<span class="material-symbols-outlined text-[14px] text-accent-yellow fill-current">star</span>
+</div>
+</div>
+<div class="flex items-center gap-2 text-sm text-gray-400">
+<span>$</span>
+<span class="w-1 h-1 rounded-full bg-gray-600"></span>
+<span>Italian</span>
+<span class="w-1 h-1 rounded-full bg-gray-600"></span>
+<span>Comfort Food</span>
+</div>
+</div>
+</div>
+<!-- Restaurant Card 3 -->
+<div class="flex flex-col gap-3 group">
+<div class="relative h-48 w-full rounded-2xl overflow-hidden">
+<img alt="Sushi platter" class="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" data-alt="Sushi platter dark background" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBDW9IFEksUF4kMyFWANQin6ahp2w1Jj43VIHHET3zHJ_8IfjPO_jcN11RwfnJn_956DhyTark1RAkR0k9SCPB134DFGcQh5att5ZvP0Cwn94VHpHCMMpgXgiNkWHaUuZVg2vTYoidMRWtYLsiut44m5xyCQBdeCzLaNwlequba8dX7c01gvq-RkYiLPfX6Il7YYKsnMLIKImOXxgAjoJ6ckPIGHJByGbkgmWTu9tgZSERghVmNja06V7Aijx1Npekp1rzDuERUzwU"/>
+<div class="absolute top-3 right-3 bg-black/60 backdrop-blur-md px-2 py-1 rounded-lg flex items-center gap-1 border border-white/10">
+<span class="text-xs font-bold text-white">15-25 min</span>
+</div>
+</div>
+<div class="flex flex-col gap-1">
+<div class="flex justify-between items-start">
+<h3 class="text-lg font-bold text-white">Tokyo Midnight</h3>
+<div class="flex items-center gap-1 bg-surface-dark px-1.5 py-0.5 rounded-md border border-white/5">
+<span class="text-xs font-bold text-white">4.8</span>
+<span class="material-symbols-outlined text-[14px] text-accent-yellow fill-current">star</span>
+</div>
+</div>
+<div class="flex items-center gap-2 text-sm text-gray-400">
+<span>$$$</span>
+<span class="w-1 h-1 rounded-full bg-gray-600"></span>
+<span>Japanese</span>
+<span class="w-1 h-1 rounded-full bg-gray-600"></span>
+<span>Sushi</span>
+</div>
+</div>
+</div>
+</section>
+</main>
+<!-- Smart Bubble (Floating Action) -->
+<div class="fixed bottom-24 right-4 z-50">
+<button class="relative h-16 w-16 rounded-full bg-surface-dark border border-white/10 flex items-center justify-center shadow-lg group">
+<!-- Progress Ring -->
+<svg class="absolute inset-0 h-full w-full -rotate-90 text-accent-yellow" viewbox="0 0 36 36">
+<path class="text-gray-800" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="currentColor" stroke-width="2"></path>
+<path class="text-accent-yellow drop-shadow-[0_0_8px_rgba(255,215,0,0.8)]" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="currentColor" stroke-dasharray="75, 100" stroke-width="2"></path>
+</svg>
+<div class="bg-surface-dark rounded-full p-3 z-10">
+<span class="material-symbols-outlined text-white group-hover:scale-110 transition-transform">restaurant_menu</span>
+</div>
+<!-- Status Pill -->
+<div class="absolute -top-2 left-1/2 -translate-x-1/2 bg-accent-yellow text-black text-[10px] font-bold px-2 py-0.5 rounded-full shadow-neon-yellow whitespace-nowrap">
+                On the way
+            </div>
+</button>
+</div>
+<!-- Floating Bottom Navigation Dock -->
+<div class="fixed bottom-6 left-4 right-4 z-50 flex justify-center">
+<div class="bg-[#1a1a1a]/90 backdrop-blur-xl border border-white/10 h-16 rounded-full px-6 flex items-center justify-between w-full max-w-sm shadow-2xl">
+<button class="flex flex-col items-center justify-center gap-1 text-primary w-12 group">
+<span class="material-symbols-outlined text-[28px] group-hover:scale-110 transition-transform" style="font-variation-settings: 'FILL' 1">home</span>
+<span class="w-1 h-1 rounded-full bg-primary shadow-neon-purple"></span>
+</button>
+<button class="flex flex-col items-center justify-center gap-1 text-gray-500 hover:text-white w-12 group transition-colors">
+<span class="material-symbols-outlined text-[26px] group-hover:scale-110 transition-transform">favorite</span>
+</button>
+<button class="flex flex-col items-center justify-center gap-1 text-gray-500 hover:text-white w-12 group transition-colors">
+<div class="bg-primary/20 p-2 rounded-full -mt-6 border border-primary/50 shadow-neon-purple">
+<span class="material-symbols-outlined text-[24px] text-white">shopping_bag</span>
+</div>
+</button>
+<button class="flex flex-col items-center justify-center gap-1 text-gray-500 hover:text-white w-12 group transition-colors">
+<span class="material-symbols-outlined text-[26px] group-hover:scale-110 transition-transform">receipt_long</span>
+</button>
+<button class="flex flex-col items-center justify-center gap-1 text-gray-500 hover:text-white w-12 group transition-colors">
+<span class="material-symbols-outlined text-[26px] group-hover:scale-110 transition-transform">person</span>
+</button>
+</div>
+</div>
+</body></html>

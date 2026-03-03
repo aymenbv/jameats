@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html class="light" dir="rtl" lang="ar"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Restaurant Menu View</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    colors: {
+                        "primary": "#ff6a00",
+                        "background-light": "#f8f7f5",
+                        "background-dark": "#23170f",
+                        "card-light": "#ffffff",
+                        "card-dark": "#32231b",
+                    },
+                    fontFamily: {
+                        "display": ["Tajawal", "sans-serif"]
+                    },
+                    borderRadius: {
+                        "DEFAULT": "1rem", 
+                        "lg": "2rem", 
+                        "xl": "3rem", 
+                        "full": "9999px"
+                    },
+                },
+            },
+        }
+    </script>
+<style>.no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+    </style>
+<style>
+        body {
+            min-height: max(884px, 100dvh);
+        }
+    </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-background-light dark:bg-background-dark font-display text-gray-900 dark:text-gray-100 transition-colors duration-200">
+<div class="relative min-h-screen w-full flex flex-col pb-24">
+<div class="relative h-[40vh] min-h-[320px] w-full group/design-root overflow-hidden">
+<div class="absolute inset-0 bg-cover bg-center" data-alt="Delicious close-up of savory shawarma meat on a vertical spit" style='background-image: url("https://lh3.googleusercontent.com/aida-public/AB6AXuCVFUdJjf-eV_LakZFQin2wQR1lSk5upNsqzqVq_WDvwLFTNtFg4sWjxiNElJQTIOZzNLEfu33hGQiilM0xS7PXEqxOq6_hc5SCyfOnqkU5c7QNRMcWZqRbEqJdHcb_CfssQaHlGsPV69n0kMk6I0drLc19JI8twFdYP7triEOHwAaAFu4UOOQ7ALLGgIEIWyNxfMMC1GtWl6ZEojQ5wOiWoFgoMTqj129xaZ0m1jxLYl4k5UcZ5DMrsAM8nsPzxHnZWY_WgUkMzN4");'>
+</div>
+<div class="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent"></div>
+<div class="absolute top-0 w-full p-4 pt-12 flex justify-between items-center z-10">
+<button class="bg-white/20 backdrop-blur-md hover:bg-white/30 text-white rounded-full p-2.5 flex items-center justify-center transition-all">
+<span class="material-symbols-outlined">arrow_forward_ios</span>
+</button>
+<div class="flex gap-3">
+<button class="bg-white/20 backdrop-blur-md hover:bg-white/30 text-white rounded-full p-2.5 flex items-center justify-center transition-all">
+<span class="material-symbols-outlined">favorite</span>
+</button>
+<button class="bg-white/20 backdrop-blur-md hover:bg-white/30 text-white rounded-full p-2.5 flex items-center justify-center transition-all">
+<span class="material-symbols-outlined">ios_share</span>
+</button>
+</div>
+</div>
+<div class="absolute bottom-0 w-full p-6 flex flex-col justify-end">
+<div class="flex flex-col gap-1">
+<h1 class="text-white text-3xl font-extrabold tracking-tight leading-tight">شاورما ريم</h1>
+<p class="text-white/90 text-sm font-medium">لبناني • وجبات سريعة • مشاوي</p>
+</div>
+</div>
+</div>
+<div class="sticky top-0 z-20 bg-background-light/95 dark:bg-background-dark/95 backdrop-blur-sm border-b border-gray-200/10 dark:border-white/5 py-4 ps-4">
+<div class="flex gap-3 overflow-x-auto no-scrollbar pe-4">
+<div class="flex h-10 shrink-0 items-center justify-center gap-x-2 rounded-full bg-white dark:bg-card-dark shadow-sm border border-gray-100 dark:border-white/5 ps-3 pe-4 transition-transform active:scale-95 cursor-pointer">
+<span class="material-symbols-outlined text-primary text-[20px]">location_on</span>
+<p class="text-gray-900 dark:text-white text-sm font-semibold leading-normal">الخريطة</p>
+</div>
+<div class="flex h-10 shrink-0 items-center justify-center gap-x-2 rounded-full bg-white dark:bg-card-dark shadow-sm border border-gray-100 dark:border-white/5 ps-3 pe-4 transition-transform active:scale-95 cursor-pointer">
+<span class="material-symbols-outlined text-primary text-[20px]">schedule</span>
+<p class="text-gray-900 dark:text-white text-sm font-semibold leading-normal">10صباحاً-11مساءً</p>
+</div>
+<div class="flex h-10 shrink-0 items-center justify-center gap-x-2 rounded-full bg-white dark:bg-card-dark shadow-sm border border-gray-100 dark:border-white/5 ps-3 pe-4 transition-transform active:scale-95 cursor-pointer">
+<span class="material-symbols-outlined text-primary text-[20px] fill-current">star</span>
+<p class="text-gray-900 dark:text-white text-sm font-semibold leading-normal">4.9</p>
+</div>
+</div>
+</div>
+<div class="px-5 pt-6 pb-2">
+<h2 class="text-gray-900 dark:text-white text-[22px] font-bold leading-tight">الأطباق الأكثر طلباً</h2>
+</div>
+<div class="grid grid-cols-2 gap-4 p-5 pt-2">
+<div class="group relative flex flex-col rounded-2xl overflow-hidden shadow-sm aspect-square cursor-pointer active:scale-95 transition-all duration-200">
+<div class="absolute inset-0 bg-cover bg-center transition-transform duration-500 group-hover:scale-110" data-alt="Golden roasted chicken shawarma wrapped in flatbread" style='background-image: url("https://lh3.googleusercontent.com/aida-public/AB6AXuDssMtR-iKJ3DDu4mKQIiR6jJjoktIqvKPifXZo7xa8zfI0O5rI8v63l6eNsapvi1xASf9PK3PA0ssyz2s2YwLf2a9XKUNMXPJiBn5i-_V3a3NcPsvu6E0GwmU_gbHxQZZjV-fNjaTXMZDWiaxL0Oj4zFRFLfMQkd1LRu0FycR9DAw3njKOlvde0pPJpBEmAglVd7HrNVlMzOpxf1nKEjb979uUqKlWLkFCjiGYzQ-KYIOkRf-974zWfbz1MKogUIKZthDWMEOkTMM");'>
+</div>
+<div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent"></div>
+<div class="absolute top-3 start-3 bg-white/90 dark:bg-black/80 backdrop-blur-md px-2.5 py-1 rounded-lg">
+<span class="text-gray-900 dark:text-white text-xs font-bold">300 DA</span>
+</div>
+<div class="absolute bottom-0 w-full p-3 flex justify-between items-end">
+<div class="flex flex-col pe-8">
+<p class="text-white text-sm font-bold leading-tight line-clamp-2">شاورما دجاج</p>
+</div>
+<button class="absolute bottom-3 end-3 h-8 w-8 rounded-full bg-primary text-white flex items-center justify-center shadow-lg hover:bg-orange-600 transition-colors">
+<span class="material-symbols-outlined text-[20px]">add</span>
+</button>
+</div>
+</div>
+<div class="group relative flex flex-col rounded-2xl overflow-hidden shadow-sm aspect-square cursor-pointer active:scale-95 transition-all duration-200">
+<div class="absolute inset-0 bg-cover bg-center transition-transform duration-500 group-hover:scale-110" data-alt="Large platter of grilled beef with sides of hummus and salad" style='background-image: url("https://lh3.googleusercontent.com/aida-public/AB6AXuBQjNJTu1q0VeaNmdFHk-UIV2AcQK1krr7P-a4hTO4YzYeSz1a4peyDUt-yvM8YxNxBHHEbOJFjPMdQgbIH09nXH59mIMUjo8KZTpfBggITM4h94Ieu0PNYjHxv99YITEwrDg7TfddUjcNUk0Vval39RYrGmf2cr_UfNbdakqndp0xuVJpptzR4rqYk8LgWHUxyNnQCVOcOyyuthDyFPzJ-T-22hz6W8X6yimlJRaRTB57zr_mmGc2T9lzuaFAiesd5n_gbQz7KqDY");'>
+</div>
+<div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent"></div>
+<div class="absolute top-3 start-3 bg-white/90 dark:bg-black/80 backdrop-blur-md px-2.5 py-1 rounded-lg">
+<span class="text-gray-900 dark:text-white text-xs font-bold">650 DA</span>
+</div>
+<div class="absolute bottom-0 w-full p-3 flex justify-between items-end">
+<div class="flex flex-col pe-8">
+<p class="text-white text-sm font-bold leading-tight line-clamp-2">صحن شاورما لحم</p>
+</div>
+<button class="absolute bottom-3 end-3 h-8 w-8 rounded-full bg-primary text-white flex items-center justify-center shadow-lg hover:bg-orange-600 transition-colors">
+<span class="material-symbols-outlined text-[20px]">add</span>
+</button>
+</div>
+</div>
+<div class="group relative flex flex-col rounded-2xl overflow-hidden shadow-sm aspect-square cursor-pointer active:scale-95 transition-all duration-200">
+<div class="absolute inset-0 bg-cover bg-center transition-transform duration-500 group-hover:scale-110" data-alt="Creamy hummus dip drizzled with olive oil in a bowl" style='background-image: url("https://lh3.googleusercontent.com/aida-public/AB6AXuBUwqhgSh8a584_WLd32N6DYMklsZMQo9wxDQIROGcKHs1k6ctAtE-YOz8ee_xrnr-3mUXEtU3wP_h-AB2_jkJfvlKxWNtgwi_71ZHhiNNffr6dqayvhSaBuSCj8TUQH9f7Hy_hxe09erHIPl1EqtaASojt6rfd6ye4XGWoC0BlgFI1ZFb9cB6SB-14g5N5WVaIufxPQaKtxy1XtfsGemrZO-xoR4_AWOovBgi3oA0vHDaeU3tByLr7qVUX25YHhXus-RUlw9cfGOQ");'>
+</div>
+<div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent"></div>
+<div class="absolute top-3 start-3 bg-white/90 dark:bg-black/80 backdrop-blur-md px-2.5 py-1 rounded-lg">
+<span class="text-gray-900 dark:text-white text-xs font-bold">200 DA</span>
+</div>
+<div class="absolute bottom-0 w-full p-3 flex justify-between items-end">
+<div class="flex flex-col pe-8">
+<p class="text-white text-sm font-bold leading-tight line-clamp-2">حمص</p>
+</div>
+<button class="absolute bottom-3 end-3 h-8 w-8 rounded-full bg-primary text-white flex items-center justify-center shadow-lg hover:bg-orange-600 transition-colors">
+<span class="material-symbols-outlined text-[20px]">add</span>
+</button>
+</div>
+</div>
+<div class="group relative flex flex-col rounded-2xl overflow-hidden shadow-sm aspect-square cursor-pointer active:scale-95 transition-all duration-200">
+<div class="absolute inset-0 bg-cover bg-center transition-transform duration-500 group-hover:scale-110" data-alt="Golden crispy french fries in a paper cone" style='background-image: url("https://lh3.googleusercontent.com/aida-public/AB6AXuDFxqMtnG5KI-R_gUlf9qVTwcPL6mLy5rvhlGyKOHJbKqD6IrMprEp0uAdBbCamCphW1uNHm7ePw388hYdEScuNcfzkt_6f9M08p2pBxhK3kWKlXfuyBYZ92ff_Z6njwhwR1_-Zxh4KFS0gbrOauwpvH9bgHWPN3ipprAV7_3HZHzxQlwrXHsZgT9w810doREOyMDuS1_BuAdFe5SDTwKmUBrtXYR57R4E99ErMATkXF7XxL6YR0F0UWuQWvdHErdptHhG-QsOIoHc");'>
+</div>
+<div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent"></div>
+<div class="absolute top-3 start-3 bg-white/90 dark:bg-black/80 backdrop-blur-md px-2.5 py-1 rounded-lg">
+<span class="text-gray-900 dark:text-white text-xs font-bold">150 DA</span>
+</div>
+<div class="absolute bottom-0 w-full p-3 flex justify-between items-end">
+<div class="flex flex-col pe-8">
+<p class="text-white text-sm font-bold leading-tight line-clamp-2">بطاطا مقلية</p>
+</div>
+<button class="absolute bottom-3 end-3 h-8 w-8 rounded-full bg-primary text-white flex items-center justify-center shadow-lg hover:bg-orange-600 transition-colors">
+<span class="material-symbols-outlined text-[20px]">add</span>
+</button>
+</div>
+</div>
+<div class="group relative flex flex-col rounded-2xl overflow-hidden shadow-sm aspect-square cursor-pointer active:scale-95 transition-all duration-200">
+<div class="absolute inset-0 bg-cover bg-center transition-transform duration-500 group-hover:scale-110" data-alt="Fresh tabbouleh salad with parsley and tomatoes" style='background-image: url("https://lh3.googleusercontent.com/aida-public/AB6AXuBDcnmY0zgJchg_-z3oSZBJ7BK8hx3wDXqDVcbyIN4-Pw-agZ7arTWoJyqhH2EI-EhiAFEwb4Ly9Qp9TcIrC9-DoY5Ylc1Erx0LMKYJmvJx9xzx0EP4ri5ECAEC-cmi17hXhb_P09cLiuEN8RpOt2fLVV3G6UqXtlX3I9FSX_kg9sxUH9SEv_y9urFnWAq66roinEBBjbQM7PrHNapdoUSOIXsU-gA-yC1Ydmwfid9e7IZMSj6xPsnENad2hCKfie8w-qyrnAUb01U");'>
+</div>
+<div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent"></div>
+<div class="absolute top-3 start-3 bg-white/90 dark:bg-black/80 backdrop-blur-md px-2.5 py-1 rounded-lg">
+<span class="text-gray-900 dark:text-white text-xs font-bold">250 DA</span>
+</div>
+<div class="absolute bottom-0 w-full p-3 flex justify-between items-end">
+<div class="flex flex-col pe-8">
+<p class="text-white text-sm font-bold leading-tight line-clamp-2">تبولة</p>
+</div>
+<button class="absolute bottom-3 end-3 h-8 w-8 rounded-full bg-primary text-white flex items-center justify-center shadow-lg hover:bg-orange-600 transition-colors">
+<span class="material-symbols-outlined text-[20px]">add</span>
+</button>
+</div>
+</div>
+<div class="group relative flex flex-col rounded-2xl overflow-hidden shadow-sm aspect-square cursor-pointer active:scale-95 transition-all duration-200">
+<div class="absolute inset-0 bg-cover bg-center transition-transform duration-500 group-hover:scale-110" data-alt="Grilled kebab skewers with onions and peppers" style='background-image: url("https://lh3.googleusercontent.com/aida-public/AB6AXuAOB8JxERz7vey6FSLeDhBv9x2n2nNEaGPZzNJE3ietAL6tPesjZOo91MmLPVD5ddhzFaondnPU-XyCKQqDEdX_E619r9TtWLW-y6R5RNMmq6o6vfOTv5_UenCsZ4oVQjumWxIjJb8IwLw-DQgeunfrLZBl7T7VnHq2FEAfphHrOim3kp-lzurNOqfE9fJJ869fAdetOyn8F4U-VSncNWCin82Jut7cZkNjlubrUWiRBYdqJVt8lg2LXwxcp8gTeZJAPdC7epYysd4");'>
+</div>
+<div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent"></div>
+<div class="absolute top-3 start-3 bg-white/90 dark:bg-black/80 backdrop-blur-md px-2.5 py-1 rounded-lg">
+<span class="text-gray-900 dark:text-white text-xs font-bold">500 DA</span>
+</div>
+<div class="absolute bottom-0 w-full p-3 flex justify-between items-end">
+<div class="flex flex-col pe-8">
+<p class="text-white text-sm font-bold leading-tight line-clamp-2">شيش طاووق</p>
+</div>
+<button class="absolute bottom-3 end-3 h-8 w-8 rounded-full bg-primary text-white flex items-center justify-center shadow-lg hover:bg-orange-600 transition-colors">
+<span class="material-symbols-outlined text-[20px]">add</span>
+</button>
+</div>
+</div>
+</div>
+<div class="fixed bottom-0 start-0 end-0 z-50 px-4 pb-8 pt-4 bg-gradient-to-t from-background-light via-background-light to-transparent dark:from-background-dark dark:via-background-dark pointer-events-none">
+<button class="pointer-events-auto flex w-full max-w-md mx-auto items-center justify-between rounded-full bg-primary h-14 px-6 text-white shadow-[0_8px_30px_rgb(255,106,0,0.4)] active:scale-[0.98] transition-all cursor-pointer">
+<div class="flex items-center gap-2">
+<span class="text-sm font-bold opacity-90">3 قطع</span>
+</div>
+<span class="text-base font-bold tracking-wide">عرض السلة</span>
+<span class="text-base font-bold">900 DA</span>
+</button>
+</div>
+</div>
+
+</body></html>

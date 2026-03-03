@@ -1,0 +1,115 @@
+'use client'
+
+import Image from 'next/image'
+import Link from 'next/link'
+import { MapPin, Bell, Search, Filter } from 'lucide-react'
+
+interface HeaderProps {
+    userName?: string
+    location?: string
+    profileImage?: string
+}
+
+export function Header({
+    location = 'الجزائر العاصمة',
+    profileImage = 'https://lh3.googleusercontent.com/aida-public/AB6AXuB3cr5_S0Wace9t22s3APWNdMPpF-ElpWEy666hqyq3mY-8vE4dLmVXiPVknp7_UPs4HwoOIA9xJRTKSnsXJwC2kwzhpXhzXWjzjMKHa1FO4Jmx1vTwjUqs9LBdSulRFm0SySujXGBSqogFK5LW94OILmWIhFmrTkfTMAHiXAMq_2h_bZ3_8TJz7PpYEhOIv5R4xtPlxiBAaG3WBWZ-WYW41-DI32Hg_w6-b0JF-68vIBLD0FgI9prGFjXnyYDp__UgWBa97-cu8t0'
+}: HeaderProps) {
+    return (
+        <header className="flex items-center justify-between px-6 py-4 sticky top-0 z-30 glass">
+            {/* Profile */}
+            <Link href="/profile" className="transition-transform hover:scale-105 active:scale-95 group">
+                <div className="h-11 w-11 rounded-[1.2rem] overflow-hidden relative border border-[var(--border)] shadow-sm group-hover:shadow-md transition-shadow">
+                    <Image
+                        src={profileImage}
+                        alt="Profile"
+                        fill
+                        className="object-cover"
+                    />
+                </div>
+            </Link>
+
+            {/* Logo + Location */}
+            <div className="flex flex-col items-center">
+                <span className="text-xl font-bold font-drama italic tracking-tight text-[var(--text-primary)]">JamEats</span>
+                <div className="flex items-center gap-1.5 text-[var(--text-muted)] mt-0.5 bg-[var(--surface)] px-2 py-0.5 rounded-full border border-[var(--border-light)]">
+                    <MapPin size={12} className="text-[var(--primary)]" />
+                    <span className="text-[10px] font-medium tracking-wide">{location}</span>
+                </div>
+            </div>
+
+            {/* Notifications */}
+            <button className="relative h-11 w-11 rounded-[1.2rem] flex items-center justify-center bg-[var(--surface)] border border-[var(--border)] transition-all hover:bg-[var(--background)] hover:scale-105 hover:shadow-sm active:scale-95">
+                <Bell size={20} className="text-[var(--text-secondary)]" />
+                <span className="absolute top-2.5 right-2.5 h-2 w-2 bg-[var(--primary)] rounded-full border border-[var(--surface)] animate-pulse" />
+            </button>
+        </header>
+    )
+}
+
+interface GreetingProps {
+    userName?: string
+}
+
+export function Greeting({ userName = 'أحمد' }: GreetingProps) {
+    const getGreeting = () => {
+        const hour = new Date().getHours()
+        if (hour < 12) return 'صباح الخير'
+        if (hour < 18) return 'مساء الخير'
+        return 'مساء النور'
+    }
+
+    return (
+        <section className="px-6 pt-6 pb-2 relative z-10">
+            <h1 className="text-3xl font-bold text-[var(--text-primary)] font-drama tracking-tight">
+                {getGreeting()}، <br />
+                <span className="text-[var(--primary)] italic">{userName}</span>
+            </h1>
+            <p className="text-[var(--text-muted)] text-sm mt-2 font-medium">ماذا يقدم لنا الطهاة اليوم؟</p>
+        </section>
+    )
+}
+
+export function SearchBar() {
+    return (
+        <section className="px-6 py-4 relative z-10">
+            <Link href="/search" className="block w-full group">
+                <div className="flex items-center gap-3 px-5 py-4 bg-[var(--surface)] rounded-[1.5rem] border border-[var(--border)] shadow-[var(--shadow-sm)] transition-all duration-300 group-hover:shadow-[var(--shadow-md)] group-hover:scale-[1.01] group-hover:border-[var(--border-light)]">
+                    <Search size={22} className="text-[var(--text-muted)] group-hover:text-[var(--primary)] transition-colors" />
+                    <span className="text-[var(--text-muted)] text-sm font-medium flex-1">ابحث عن مطعم النخبة أو طبقك المفضل...</span>
+                    <div className="w-8 h-8 rounded-xl bg-[var(--background)] flex items-center justify-center border border-[var(--border-light)] group-hover:bg-[var(--primary-soft)] transition-colors">
+                        <Filter size={16} className="text-[var(--text-secondary)] group-hover:text-[var(--primary)]" />
+                    </div>
+                </div>
+            </Link>
+        </section>
+    )
+}
+
+const categories = [
+    { label: 'الكل', active: true },
+    { label: 'برغر', active: false },
+    { label: 'بيتزا', active: false },
+    { label: 'شاورما', active: false },
+    { label: 'آسيوي', active: false },
+    { label: 'حلويات', active: false },
+]
+
+export function CategoryFilters() {
+    return (
+        <section className="px-6 py-2 relative z-10">
+            <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-2 pt-1 -mx-6 px-6">
+                {categories.map((cat, idx) => (
+                    <button
+                        key={idx}
+                        className={`px-5 py-2.5 rounded-full shrink-0 text-sm font-bold transition-all duration-300 hover:scale-105 active:scale-95 shadow-sm ${cat.active
+                            ? 'bg-[var(--text-primary)] text-[var(--background)]'
+                            : 'bg-[var(--surface)] text-[var(--text-secondary)] border border-[var(--border)] hover:border-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                            }`}
+                    >
+                        {cat.label}
+                    </button>
+                ))}
+            </div>
+        </section>
+    )
+}

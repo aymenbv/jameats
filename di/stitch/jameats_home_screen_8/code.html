@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Vendor Kitchen Login</title>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    colors: {
+                        "primary": "#ff6a00",
+                        "navy-900": "#0f172a",
+                        "navy-800": "#1e293b",
+                        "navy-700": "#334155",
+                        "slate-400": "#94a3b8",
+                    },
+                    fontFamily: {
+                        "display": ["Inter", "sans-serif"]
+                    },
+                    borderRadius: {"DEFAULT": "0.75rem", "lg": "1rem", "xl": "1.5rem", "2xl": "2rem", "full": "9999px"},
+                },
+            },
+        }
+    </script>
+<style>
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none; 
+            scrollbar-width: none; 
+        }.material-symbols-outlined {
+            font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+        }
+        .material-symbols-outlined.filled {
+            font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+        }
+        body {
+            min-height: 100vh;
+            background-color: #0f172a;}
+    </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-navy-900 font-display text-white antialiased selection:bg-primary selection:text-white flex items-center justify-center min-h-screen">
+<div class="relative w-full max-w-md mx-auto h-screen sm:h-auto sm:min-h-[800px] overflow-hidden sm:rounded-[3rem] bg-navy-900 shadow-2xl flex flex-col justify-between">
+<div class="absolute top-0 right-0 w-[400px] h-[400px] bg-primary/10 rounded-full blur-[100px] -translate-y-1/2 translate-x-1/2 pointer-events-none"></div>
+<div class="absolute bottom-0 left-0 w-[300px] h-[300px] bg-blue-600/10 rounded-full blur-[80px] translate-y-1/2 -translate-x-1/4 pointer-events-none"></div>
+<div class="w-full h-12 flex justify-between items-end px-6 pb-2 z-20">
+<div class="text-xs font-medium text-white/80">9:41</div>
+<div class="flex gap-1.5 items-center">
+<span class="material-symbols-outlined text-[16px] text-white">signal_cellular_alt</span>
+<span class="material-symbols-outlined text-[16px] text-white">wifi</span>
+<span class="material-symbols-outlined text-[16px] text-white">battery_full</span>
+</div>
+</div>
+<div class="flex-1 flex flex-col px-8 pt-10 pb-6 z-10 relative">
+<div class="mb-12">
+<div class="h-16 w-16 bg-gradient-to-br from-primary to-orange-600 rounded-2xl flex items-center justify-center shadow-lg shadow-orange-500/20 mb-6 transform rotate-3">
+<span class="material-symbols-outlined text-3xl text-white">soup_kitchen</span>
+</div>
+<h1 class="text-4xl font-extrabold tracking-tight mb-3 text-white">Vendor<br/>Portal</h1>
+<p class="text-slate-400 text-base leading-relaxed">Welcome back, Chef. Manage your kitchen orders and inventory efficiently.</p>
+</div>
+<form class="space-y-6">
+<div class="space-y-2 group">
+<label class="text-xs font-bold uppercase tracking-widest text-slate-400 ml-1 group-focus-within:text-primary transition-colors">Username</label>
+<div class="relative">
+<div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+<span class="material-symbols-outlined text-slate-500 group-focus-within:text-primary transition-colors">storefront</span>
+</div>
+<input class="block w-full pl-12 pr-4 py-4 bg-navy-800 border border-navy-700 rounded-xl text-white placeholder-slate-600 focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all outline-none shadow-sm" placeholder="@shawarma" type="text"/>
+</div>
+</div>
+<div class="space-y-2 group">
+<div class="flex justify-between items-center ml-1">
+<label class="text-xs font-bold uppercase tracking-widest text-slate-400 group-focus-within:text-primary transition-colors">Password</label>
+</div>
+<div class="relative">
+<div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+<span class="material-symbols-outlined text-slate-500 group-focus-within:text-primary transition-colors">lock</span>
+</div>
+<input class="block w-full pl-12 pr-12 py-4 bg-navy-800 border border-navy-700 rounded-xl text-white placeholder-slate-600 focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all outline-none shadow-sm" placeholder="••••••••" type="password"/>
+<button class="absolute inset-y-0 right-0 pr-4 flex items-center text-slate-500 hover:text-white transition-colors cursor-pointer" type="button">
+<span class="material-symbols-outlined">visibility</span>
+</button>
+</div>
+</div>
+<div class="flex justify-end pt-1">
+<button class="text-sm font-semibold text-slate-400 hover:text-primary transition-colors" type="button">Forgot Password?</button>
+</div>
+<button class="w-full bg-primary hover:bg-orange-600 text-white font-bold text-lg py-4 rounded-xl shadow-lg shadow-primary/30 transform active:scale-[0.98] transition-all flex items-center justify-center gap-3 mt-4">
+<span>Access Kitchen</span>
+<span class="material-symbols-outlined">arrow_forward</span>
+</button>
+</form>
+</div>
+<div class="p-8 text-center z-10 relative">
+<div class="inline-flex items-center justify-center p-1 bg-navy-800 rounded-full mb-6 border border-navy-700">
+<button class="px-6 py-1.5 rounded-full bg-navy-700 text-white text-xs font-bold shadow-sm">Vendor</button>
+<button class="px-6 py-1.5 rounded-full text-slate-400 hover:text-white text-xs font-medium transition-colors">Staff</button>
+</div>
+<p class="text-slate-500 text-xs">
+                Having trouble accessing your account? <br/>
+<a class="text-slate-300 hover:text-white font-medium underline decoration-slate-600 underline-offset-4 mt-1 inline-block" href="#">Contact Partner Support</a>
+</p>
+</div>
+</div>
+
+</body></html>

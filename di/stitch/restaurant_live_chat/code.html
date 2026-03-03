@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html class="light" dir="rtl" lang="ar"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>المحادثة المباشرة</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    colors: {
+                        "primary": "#FF6B00",
+                        "background-light": "#f8f7f5",
+                        "background-dark": "#23170f",
+                        "stone-surface": "#f4ece6",
+                        "stone-surface-dark": "#362921",
+                    },
+                    fontFamily: {
+                        "display": ["Tajawal", "sans-serif"]
+                    },
+                    borderRadius: {"DEFAULT": "1rem", "lg": "1.5rem", "xl": "2rem", "2xl": "2.5rem", "full": "9999px"},
+                },
+            },
+        }
+    </script>
+<style>.scrollbar-hide::-webkit-scrollbar {
+            display: none;
+        }
+        .scrollbar-hide {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        body {
+            font-family: 'Tajawal', sans-serif;
+        }
+    </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-background-light dark:bg-background-dark text-slate-900 dark:text-slate-100 overflow-hidden h-screen flex flex-col font-display antialiased selection:bg-primary/30">
+<header class="flex-none bg-background-light/95 dark:bg-background-dark/95 backdrop-blur-md z-20 sticky top-0 border-b border-stone-200 dark:border-stone-800 transition-colors duration-300">
+<div class="flex items-center justify-between p-4 pt-6 pb-4 max-w-2xl mx-auto w-full">
+<div class="flex items-center gap-4">
+<button class="text-stone-500 dark:text-stone-400 hover:text-primary transition-colors p-1 rounded-full hover:bg-stone-100 dark:hover:bg-stone-800">
+<span class="material-symbols-outlined text-[24px]">arrow_forward</span>
+</button>
+<div class="relative">
+<div class="bg-center bg-no-repeat bg-cover rounded-full size-12 shadow-sm border-2 border-white dark:border-stone-700" data-alt="Restaurant logo avatar" style='background-image: url("https://lh3.googleusercontent.com/aida-public/AB6AXuDWyo_Iua5m-qukpbwilYcjJcyMJuAqrIUpCPMmJySVE6MSnxgh91bdnzVXYBi9jjv6XHR2sd4ApUbSLkOaY5xy3oHw-i-9q8zb5LLvmAlMKTOOKaLm2ihICpGYEuPx5X8z1CqDeA_ntatpzCzpzMzHpoSwsQUkaieVH7XuoD0Tp5nxgJviplBTvOrsTlCby-GpXYY7-qt__9MlZ8Za34XFjce5goLJam65LU7rRN6ieZEPx1nvl24YIoyaPaipZfkwPVGVJ46jJ9w");'></div>
+<div class="absolute bottom-0 right-0 size-3 bg-green-500 rounded-full border-2 border-background-light dark:border-background-dark"></div>
+</div>
+<div class="flex flex-col">
+<h2 class="text-slate-900 dark:text-white text-lg font-bold leading-tight tracking-tight">شاورما ريم</h2>
+<p class="text-primary text-sm font-semibold leading-none tracking-wide">متصل الآن</p>
+</div>
+</div>
+<div class="flex items-center gap-1">
+<button class="text-stone-400 dark:text-stone-500 hover:text-primary transition-colors p-2 rounded-full hover:bg-stone-100 dark:hover:bg-stone-800">
+<span class="material-symbols-outlined text-[24px]">call</span>
+</button>
+<button class="text-stone-400 dark:text-stone-500 hover:text-primary transition-colors p-2 rounded-full hover:bg-stone-100 dark:hover:bg-stone-800">
+<span class="material-symbols-outlined text-[24px]">more_vert</span>
+</button>
+</div>
+</div>
+</header>
+<main class="flex-1 overflow-y-auto w-full max-w-2xl mx-auto px-4 py-6 flex flex-col gap-6 scroll-smooth">
+<div class="flex justify-center">
+<span class="bg-stone-200/60 dark:bg-stone-800/60 text-stone-500 dark:text-stone-400 text-xs font-medium px-3 py-1 rounded-full">اليوم، 10:23 ص</span>
+</div>
+<div class="flex items-end gap-3 group">
+<div class="bg-center bg-no-repeat bg-cover rounded-full size-8 shrink-0 mb-5 shadow-sm" data-alt="Restaurant small avatar" style='background-image: url("https://lh3.googleusercontent.com/aida-public/AB6AXuCA--r9F2-ApYNwvdWiCGrkGHr4McpD2SoGWc3q5BDcF7_Y-_7_khrV0aWIR7lJd5wYX_MLX81ajqN4Y9P5l1KANgdhp6VNBguD3tzhVIV7PUB4Lk1Lxvou4DiSHBoyswp2W_DE2sMf_dSL-loHI90Sk8gGZYRSmiDkXqgRlfVKVEvefrBkHXvJoTnM8b2ZmZCy3-MIAL4Zo1yy885ugKo3r4bmHotpE-KfFWdEP-XtWLzNmlJoaEkt-69lKHz7_0nk9osnmR_hnkw");'></div>
+<div class="flex flex-col gap-1 items-start max-w-[80%]">
+<div class="p-4 bg-white dark:bg-stone-surface-dark text-slate-800 dark:text-slate-100 rounded-2xl rounded-br-none shadow-sm border border-stone-100 dark:border-stone-800">
+<p class="text-[15px] font-normal leading-relaxed">أهلاً بك! كيف يمكننا مساعدتك في طلبك اليوم؟</p>
+</div>
+<span class="text-stone-400 dark:text-stone-500 text-[11px] font-medium ml-1">10:23 ص</span>
+</div>
+</div>
+<div class="flex items-end gap-3 justify-end group">
+<div class="flex flex-col gap-1 items-end max-w-[80%]">
+<div class="p-4 bg-primary text-white rounded-2xl rounded-bl-none shadow-md shadow-primary/20">
+<p class="text-[15px] font-normal leading-relaxed">مرحباً، كنت أتساءل هل يمكنني إضافة صلصة ثوم إضافية؟</p>
+</div>
+<span class="text-stone-400 dark:text-stone-500 text-[11px] font-medium mr-1">10:25 ص</span>
+</div>
+</div>
+<div class="flex items-end gap-3 group">
+<div class="bg-center bg-no-repeat bg-cover rounded-full size-8 shrink-0 mb-5 shadow-sm" data-alt="Restaurant small avatar" style='background-image: url("https://lh3.googleusercontent.com/aida-public/AB6AXuBSMCKU2AVed2I2Y_PQol-8tXlMH0mxXXTm3NHSSHyXTZhDLHiRh8Im1gCB9SQgIC60KWzw4rT0N-FEshKwt2-Z_9Wfm9e6b0avV9bcKMqqu7RrDc8W-HWvJQzMnn22Rops8utHuKXYv3oKSm68MTnt9JzBY3LCrJPJ8P59tlwZIQItA7XlWVUdvWP4yFOWvTv7J7ftgLENRSR1V5BdrxEUXbI3WYtkzW_d8zDkOftKn2UCbJMYy1E9noCwbB1pSd5tWevT_eVK11c");'></div>
+<div class="flex flex-col gap-1 items-start max-w-[80%]">
+<div class="p-4 bg-white dark:bg-stone-surface-dark text-slate-800 dark:text-slate-100 rounded-2xl rounded-br-none shadow-sm border border-stone-100 dark:border-stone-800">
+<p class="text-[15px] font-normal leading-relaxed">بالتأكيد! يمكننا فعل ذلك. التكلفة الإضافية 2 ريال. هل هناك أي شيء آخر؟</p>
+</div>
+<span class="text-stone-400 dark:text-stone-500 text-[11px] font-medium ml-1">10:26 ص</span>
+</div>
+</div>
+<div class="flex items-end gap-3 justify-end group">
+<div class="flex flex-col gap-1 items-end max-w-[80%]">
+<div class="p-4 bg-primary text-white rounded-2xl rounded-bl-none shadow-md shadow-primary/20">
+<p class="text-[15px] font-normal leading-relaxed">لا، هذا كل شيء، شكراً!</p>
+</div>
+<span class="text-stone-400 dark:text-stone-500 text-[11px] font-medium mr-1">الآن</span>
+</div>
+</div>
+<div class="h-2"></div>
+</main>
+<footer class="flex-none bg-background-light dark:bg-background-dark p-4 pb-6 w-full max-w-2xl mx-auto sticky bottom-0 z-20">
+<div class="flex items-end gap-2">
+<div class="flex-1 bg-white dark:bg-stone-surface-dark rounded-xl flex items-end border border-stone-200 dark:border-stone-700 shadow-sm focus-within:ring-2 focus-within:ring-primary/50 focus-within:border-primary transition-all duration-200">
+<button class="p-3 text-stone-400 dark:text-stone-500 hover:text-primary transition-colors flex items-center justify-center h-12 w-12 shrink-0 rounded-r-xl">
+<span class="material-symbols-outlined rotate-45" style="font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;">attach_file</span>
+</button>
+<textarea class="w-full bg-transparent border-0 focus:ring-0 text-slate-900 dark:text-white placeholder:text-stone-400 dark:placeholder:text-stone-500 py-3.5 pl-4 pr-0 resize-none max-h-32 text-base leading-normal scrollbar-hide" placeholder="اكتب رسالتك..." rows="1"></textarea>
+<button class="p-3 text-stone-400 dark:text-stone-500 hover:text-primary transition-colors flex items-center justify-center h-12 w-12 shrink-0 rounded-l-xl">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;">mood</span>
+</button>
+</div>
+<button class="size-12 bg-primary hover:bg-orange-600 text-white rounded-full shadow-lg shadow-orange-500/30 flex items-center justify-center shrink-0 transition-all duration-200 active:scale-95 group">
+<span class="material-symbols-outlined group-hover:-translate-x-0.5 transition-transform rotate-180" style="font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 24;">send</span>
+</button>
+</div>
+</footer>
+
+</body></html>

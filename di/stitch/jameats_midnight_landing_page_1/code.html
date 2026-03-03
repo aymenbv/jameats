@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>JamEats - Midnight Landing</title>
+<!-- Material Symbols -->
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<!-- Google Fonts: Inter and Tajawal -->
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700;900&amp;family=Tajawal:wght@400;700;800;900&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    colors: {
+                        "primary": "#8859f8",
+                        "primary-glow": "#8B5CF6",
+                        "background-light": "#f6f5f8",
+                        "background-dark": "#000000", /* True Black as requested */
+                        "glass-surface": "rgba(255, 255, 255, 0.05)",
+                        "glass-border": "rgba(255, 255, 255, 0.1)",
+                    },
+                    fontFamily: {
+                        "display": ["Inter", "sans-serif"],
+                        "arabic": ["Tajawal", "sans-serif"],
+                    },
+                    borderRadius: {
+                        "DEFAULT": "0.25rem",
+                        "lg": "0.5rem",
+                        "xl": "0.75rem",
+                        "2xl": "1rem",
+                        "3xl": "1.5rem",
+                        "full": "9999px"
+                    },
+                    boxShadow: {
+                        "neon": "0 0 20px -5px rgba(139, 92, 246, 0.6)",
+                        "neon-hover": "0 0 30px -5px rgba(139, 92, 246, 0.8)",
+                    }
+                },
+            },
+        }
+    </script>
+<style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .font-tajawal {
+            font-family: 'Tajawal', sans-serif;
+        }
+        .glass-card {
+            background: rgba(255, 255, 255, 0.03);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+    </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-background-dark text-white overflow-x-hidden antialiased selection:bg-primary selection:text-white">
+<!-- Background Gradient Mesh -->
+<div class="fixed inset-0 z-0 pointer-events-none overflow-hidden">
+<div class="absolute top-[-10%] left-1/2 -translate-x-1/2 w-[600px] h-[600px] bg-[#8859f8] rounded-full blur-[120px] opacity-20"></div>
+<div class="absolute bottom-[-10%] right-[-10%] w-[400px] h-[400px] bg-purple-900 rounded-full blur-[100px] opacity-20"></div>
+<div class="absolute top-[40%] left-[-10%] w-[300px] h-[300px] bg-blue-900 rounded-full blur-[80px] opacity-10"></div>
+</div>
+<!-- Header -->
+<header class="relative z-50 w-full px-6 py-4 flex items-center justify-between bg-black/50 backdrop-blur-md border-b border-white/5 sticky top-0">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-3xl">fastfood</span>
+<span class="text-xl font-bold tracking-tight">JamEats</span>
+</div>
+<button class="p-2 rounded-full hover:bg-white/10 transition-colors text-white">
+<span class="material-symbols-outlined">menu</span>
+</button>
+</header>
+<main class="relative z-10 flex flex-col items-center w-full max-w-7xl mx-auto">
+<!-- Hero Section -->
+<section class="w-full px-4 pt-12 pb-20 flex flex-col items-center text-center gap-8 @container">
+<!-- Headlines -->
+<div class="flex flex-col gap-4 max-w-2xl mx-auto z-20">
+<span class="inline-flex items-center justify-center gap-2 px-3 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary text-xs font-bold uppercase tracking-wider mb-2 w-fit mx-auto">
+<span class="w-2 h-2 rounded-full bg-primary animate-pulse"></span>
+                    Midnight Algiers Edition
+                </span>
+<h1 class="font-tajawal text-5xl md:text-7xl font-black leading-[1.1] text-transparent bg-clip-text bg-gradient-to-b from-white to-white/70 tracking-tight" dir="rtl">
+                    ما تضيعش وقتك <br/> <span class="text-primary">في لاشان</span>
+</h1>
+<h2 class="font-tajawal text-lg md:text-xl text-gray-400 font-medium" dir="rtl">
+                    أطلب واش تحب، و أديها معاك.
+                </h2>
+<div class="flex flex-col sm:flex-row gap-4 justify-center items-center mt-4">
+<button class="font-tajawal w-full sm:w-auto px-8 py-4 bg-primary text-white text-lg font-bold rounded-xl shadow-neon hover:shadow-neon-hover transition-all duration-300 transform hover:-translate-y-1 flex items-center justify-center gap-2 group">
+<span>اطلب الآن</span>
+<span class="material-symbols-outlined group-hover:translate-x-1 transition-transform rtl:rotate-180">arrow_forward</span>
+</button>
+</div>
+</div>
+<!-- Phone Mockup -->
+<div class="relative w-full max-w-[320px] md:max-w-[360px] aspect-[9/19] mt-8 mx-auto perspective-1000">
+<!-- Phone Frame -->
+<div class="relative w-full h-full bg-black rounded-[3rem] border-[8px] border-[#1a1a1a] shadow-2xl overflow-hidden ring-1 ring-white/10 z-10">
+<!-- Dynamic Island / Notch -->
+<div class="absolute top-0 left-1/2 -translate-x-1/2 w-[120px] h-[35px] bg-black rounded-b-3xl z-30 flex items-center justify-center gap-2">
+<div class="w-16 h-4 bg-[#0a0a0a] rounded-full flex items-center px-2 gap-1">
+<div class="w-1 h-1 rounded-full bg-green-500"></div>
+</div>
+</div>
+<!-- Screen Content -->
+<div class="w-full h-full bg-[#120e1a] flex flex-col relative">
+<!-- App Header -->
+<div class="h-28 bg-gradient-to-b from-black/80 to-transparent p-5 pt-12 flex justify-between items-start z-20">
+<div class="flex flex-col">
+<span class="text-xs text-gray-400 font-tajawal">مرحباً، أمين</span>
+<span class="text-white font-bold text-lg font-tajawal">واش حاب تاكل اليوم؟</span>
+</div>
+<div class="w-10 h-10 rounded-full bg-gray-800 border border-gray-700 overflow-hidden" data-alt="User avatar placeholder" style="background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuBVpXUQS0_3WZrfeLISjsw5KP_gHY9TJXgrDt5Byt_gofu2KA59QiofKH_nkurVyZ04_9OsTWuPsWyga0VR2KIHt1IClC9JHDyzR5-arTyeAhT-WEiCQ4YVgTRTICJWJrMUzwriOMgOAurBuHKPQ6zFqKSM9G8QOnpk0IEcmsp2w8MZiFaF-7v__5y4Y7KZYS5ilFs7bjd_aK-4d1I9ek4w3he1VcNgz2MsSndaiyqFghHvWHqL0PwHMiiNNhOWyO7qEQH6qSW4UPQ');"></div>
+</div>
+<!-- App Search -->
+<div class="px-5 mb-6">
+<div class="w-full h-12 bg-white/5 border border-white/10 rounded-xl flex items-center px-4 gap-3">
+<span class="material-symbols-outlined text-gray-500">search</span>
+<span class="text-gray-500 text-sm font-tajawal text-right flex-1">ابحث عن مطعم...</span>
+</div>
+</div>
+<!-- App Horizontal Categories -->
+<div class="flex gap-3 px-5 overflow-x-hidden mb-6 opacity-80">
+<div class="px-4 py-2 rounded-lg bg-primary text-white text-xs font-bold font-tajawal whitespace-nowrap">الكل</div>
+<div class="px-4 py-2 rounded-lg bg-white/5 border border-white/10 text-gray-300 text-xs font-bold font-tajawal whitespace-nowrap">برجر</div>
+<div class="px-4 py-2 rounded-lg bg-white/5 border border-white/10 text-gray-300 text-xs font-bold font-tajawal whitespace-nowrap">بيتزا</div>
+<div class="px-4 py-2 rounded-lg bg-white/5 border border-white/10 text-gray-300 text-xs font-bold font-tajawal whitespace-nowrap">طاكوس</div>
+</div>
+<!-- App Featured Card -->
+<div class="px-5 flex-1 overflow-hidden pb-4">
+<div class="w-full h-48 rounded-2xl bg-gray-800 relative overflow-hidden mb-4 group/card">
+<div class="absolute inset-0 bg-cover bg-center transition-transform duration-700 group-hover/card:scale-110" data-alt="Delicious burger with neon lighting" style="background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuCwWxyRW5NvGuB7NBTGIm5XCXQ8ZSJsuuYBYsiv-q8fvtulu8krsVN0iOInz5vKY_Ua97BWw85gwoZ4sU5lwHPf3k2w8PTQ68Mv_3RaOMi87aWotTrLlY2rcmuD-4RPm0h9ziNOvQTiSHAPLY13Sl31xkfH9f0niqEtxJkf9UBOtez8uSFyAN9O28a9QjMrqOmIUcnhmjCXWEuTEuthzEsebFCNWGw3BxQc30qGaR4lCol0ZAP8r1cIv09Aa_Ruww5AnfSBHzUd6-8');"></div>
+<div class="absolute inset-0 bg-gradient-to-t from-black via-black/40 to-transparent"></div>
+<div class="absolute bottom-4 left-4 right-4 text-right flex flex-col items-end">
+<span class="px-2 py-1 bg-primary rounded text-[10px] font-bold text-white mb-1">عرض خاص</span>
+<h3 class="text-white font-bold font-tajawal text-lg">ميجا برجر كومبو</h3>
+<div class="flex items-center gap-1 text-yellow-400 text-xs">
+<span>4.8</span>
+<span class="material-symbols-outlined text-[12px] fill-current">star</span>
+</div>
+</div>
+</div>
+<!-- App List Item -->
+<div class="flex gap-4 items-center bg-white/5 p-3 rounded-xl border border-white/5">
+<div class="w-16 h-16 rounded-lg bg-gray-700 bg-cover bg-center" data-alt="Pizza slice icon" style="background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuC-uPQcz9CRP9VPbMcYf1OIfDU1R29y6VE7mLvqAOAerrSBf06oO1URn1hzHmD0wfBAtvzuNM23g315FYgB_EXylowsuB0f68tspT4IN4QYgaMDS-lgTYzGy8xaGpYACMgFAMVHiunUTxBrolRh7pojp_7DoS5nG_od0knNaLmsd9A3DHoBiqQEnq_kPYch5D4feLHN6HmYJgn7xE0vzCu69gklURLLZNi8X24cVN5PZqQcylvk27md39Mv_1xGEE0UHFpD7O24UB0');"></div>
+<div class="flex-1 flex flex-col items-end">
+<h4 class="text-white font-bold font-tajawal text-sm">بيتزا نابولي</h4>
+<span class="text-gray-400 text-xs font-tajawal">1.2 كم • 15 دقيقة</span>
+</div>
+</div>
+</div>
+<!-- App Bottom Nav -->
+<div class="mt-auto h-16 bg-[#1a1625]/90 backdrop-blur border-t border-white/5 flex justify-around items-center px-2">
+<div class="p-2 text-primary flex flex-col items-center">
+<span class="material-symbols-outlined filled">home</span>
+</div>
+<div class="p-2 text-gray-500 flex flex-col items-center">
+<span class="material-symbols-outlined">favorite</span>
+</div>
+<div class="p-2 text-gray-500 flex flex-col items-center">
+<span class="material-symbols-outlined">receipt_long</span>
+</div>
+<div class="p-2 text-gray-500 flex flex-col items-center">
+<span class="material-symbols-outlined">person</span>
+</div>
+</div>
+</div>
+</div>
+<!-- Glow behind phone -->
+<div class="absolute inset-0 bg-primary rounded-[3rem] blur-2xl opacity-20 -z-10 transform translate-y-4 scale-95"></div>
+</div>
+</section>
+<!-- Social Proof/Ticker -->
+<div class="w-full overflow-hidden py-8 border-y border-white/5 bg-black/40 backdrop-blur-sm">
+<div class="flex justify-center gap-8 md:gap-16 opacity-40 grayscale items-center flex-wrap px-4">
+<span class="text-xl font-bold font-display tracking-widest">BURGER KING</span>
+<span class="text-xl font-bold font-display tracking-widest">KFC</span>
+<span class="text-xl font-bold font-display tracking-widest">TACOS DE LYON</span>
+<span class="text-xl font-bold font-display tracking-widest hidden sm:block">DOMINOS</span>
+</div>
+</div>
+<!-- Features Grid -->
+<section class="w-full px-6 py-20 flex flex-col gap-10">
+<div class="text-center mb-4">
+<h3 class="text-primary font-bold uppercase tracking-widest text-sm mb-2">Why JamEats?</h3>
+<h2 class="text-3xl md:text-4xl font-bold text-white max-w-lg mx-auto leading-tight">Future of Food Pickup <br/>in Algiers</h2>
+</div>
+<div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+<!-- Card 1 -->
+<div class="glass-card p-6 rounded-2xl flex flex-col gap-4 hover:bg-white/10 transition-colors group">
+<div class="w-12 h-12 rounded-xl bg-primary/20 flex items-center justify-center text-primary border border-primary/30 group-hover:scale-110 transition-transform duration-300">
+<span class="material-symbols-outlined">shopping_bag</span>
+</div>
+<div>
+<h3 class="text-xl font-bold text-white mb-2">Click &amp; Collect</h3>
+<p class="text-gray-400 text-sm leading-relaxed">Skip the line instantly. Order ahead and pick up your food when it's hot and ready.</p>
+</div>
+</div>
+<!-- Card 2 -->
+<div class="glass-card p-6 rounded-2xl flex flex-col gap-4 hover:bg-white/10 transition-colors group">
+<div class="w-12 h-12 rounded-xl bg-blue-500/20 flex items-center justify-center text-blue-400 border border-blue-500/30 group-hover:scale-110 transition-transform duration-300">
+<span class="material-symbols-outlined">chat</span>
+</div>
+<div>
+<h3 class="text-xl font-bold text-white mb-2">Smart Bubble</h3>
+<p class="text-gray-400 text-sm leading-relaxed">Direct communication with the kitchen for special requests and real-time updates.</p>
+</div>
+</div>
+<!-- Card 3 -->
+<div class="glass-card p-6 rounded-2xl flex flex-col gap-4 hover:bg-white/10 transition-colors group">
+<div class="w-12 h-12 rounded-xl bg-green-500/20 flex items-center justify-center text-green-400 border border-green-500/30 group-hover:scale-110 transition-transform duration-300">
+<span class="material-symbols-outlined">account_balance_wallet</span>
+</div>
+<div>
+<h3 class="text-xl font-bold text-white mb-2">No Hidden Fees</h3>
+<p class="text-gray-400 text-sm leading-relaxed">Transparent pricing. What you see on the menu is exactly what you pay.</p>
+</div>
+</div>
+</div>
+</section>
+<!-- CTA Bottom -->
+<section class="w-full px-4 pb-20">
+<div class="w-full relative rounded-3xl overflow-hidden border border-white/10 bg-gradient-to-b from-[#1a1625] to-black p-8 md:p-12 text-center">
+<div class="absolute top-0 right-0 w-64 h-64 bg-primary rounded-full blur-[100px] opacity-20 pointer-events-none"></div>
+<h2 class="text-3xl md:text-5xl font-black font-tajawal mb-6 leading-tight" dir="rtl">
+                    واش راك تستنى؟ <br/> نزل التطبيق <span class="text-primary">دوك</span>
+</h2>
+<p class="text-gray-400 mb-8 max-w-md mx-auto">Available on iOS and Android. Experience the fastest way to get your favorite food in Algiers.</p>
+<div class="flex flex-col sm:flex-row justify-center gap-4">
+<button class="bg-white text-black px-6 py-3 rounded-xl font-bold flex items-center justify-center gap-3 hover:bg-gray-200 transition-colors">
+<span class="material-symbols-outlined text-3xl">ios</span>
+<div class="flex flex-col items-start leading-none">
+<span class="text-[10px] uppercase font-bold text-gray-600">Download on the</span>
+<span class="text-lg font-bold">App Store</span>
+</div>
+</button>
+<button class="glass-card text-white px-6 py-3 rounded-xl font-bold flex items-center justify-center gap-3 hover:bg-white/10 transition-colors">
+<span class="material-symbols-outlined text-3xl">android</span>
+<div class="flex flex-col items-start leading-none">
+<span class="text-[10px] uppercase font-bold text-gray-400">Get it on</span>
+<span class="text-lg font-bold">Google Play</span>
+</div>
+</button>
+</div>
+</div>
+</section>
+</main>
+<!-- Footer -->
+<footer class="border-t border-white/5 bg-black py-12 px-6">
+<div class="max-w-7xl mx-auto flex flex-col md:flex-row justify-between items-center gap-8">
+<div class="flex flex-col items-center md:items-start gap-2">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-2xl">fastfood</span>
+<span class="text-lg font-bold">JamEats</span>
+</div>
+<p class="text-gray-500 text-sm">© 2024 JamEats. All rights reserved.</p>
+</div>
+<div class="flex gap-6 text-gray-400">
+<a class="hover:text-primary transition-colors text-sm" href="#">Privacy Policy</a>
+<a class="hover:text-primary transition-colors text-sm" href="#">Terms of Service</a>
+<a class="hover:text-primary transition-colors text-sm" href="#">Contact</a>
+</div>
+<div class="flex gap-4">
+<a class="w-10 h-10 rounded-full bg-white/5 flex items-center justify-center text-gray-400 hover:text-white hover:bg-white/10 transition-all" href="#">
+<span class="sr-only">Instagram</span>
+<!-- Simple SVG icon for social to avoid external dependency issues if needed, but sticking to structure -->
+<svg fill="currentColor" height="20" viewbox="0 0 24 24" width="20"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"></path></svg>
+</a>
+<a class="w-10 h-10 rounded-full bg-white/5 flex items-center justify-center text-gray-400 hover:text-white hover:bg-white/10 transition-all" href="#">
+<span class="sr-only">Twitter</span>
+<svg fill="currentColor" height="20" viewbox="0 0 24 24" width="20"><path d="M24 4.557c-.883.392-1.832.656-2.828.775 1.017-.609 1.798-1.574 2.165-2.724-.951.564-2.005.974-3.127 1.195-.897-.957-2.178-1.555-3.594-1.555-3.179 0-5.515 2.966-4.797 6.045-4.091-.205-7.719-2.165-10.148-5.144-1.29 2.213-.669 5.108 1.523 6.574-.806-.026-1.566-.247-2.229-.616-.054 2.281 1.581 4.415 3.949 4.89-.693.188-1.452.232-2.224.084.626 1.956 2.444 3.379 4.6 3.419-2.07 1.623-4.678 2.348-7.29 2.04 2.179 1.397 4.768 2.212 7.548 2.212 9.142 0 14.307-7.721 13.995-14.646.962-.695 1.797-1.562 2.457-2.549z"></path></svg>
+</a>
+</div>
+</div>
+</footer>
+<!-- Fixed Bottom Mobile CTA (Optional but good for mobile conversion) -->
+<div class="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 md:hidden w-[90%] max-w-sm">
+<button class="w-full bg-primary/90 backdrop-blur text-white font-bold py-3 px-6 rounded-xl shadow-2xl flex items-center justify-center gap-2 border border-white/10">
+<span class="material-symbols-outlined">shopping_cart</span>
+<span>اطلب الآن</span>
+</button>
+</div>
+</body></html>

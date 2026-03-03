@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Midnight Smart Bubble Tracking</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    colors: {
+                        "primary": "#a60df2",
+                        "background-light": "#f7f5f8",
+                        "background-dark": "#000000", /* Changed to true black per request */
+                        "cyber-yellow": "#FFD700",
+                    },
+                    fontFamily: {
+                        "display": ["Space Grotesk", "sans-serif"]
+                    },
+                    borderRadius: {"DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px"},
+                    boxShadow: {
+                        'neon-yellow': '0 0 15px rgba(255, 215, 0, 0.4), 0 0 30px rgba(255, 215, 0, 0.1)',
+                        'neon-purple': '0 0 15px rgba(166, 13, 242, 0.4), 0 0 30px rgba(166, 13, 242, 0.2)',
+                    }
+                },
+            },
+        }
+    </script>
+<style>
+        .cyber-gradient-text {
+            background: linear-gradient(180deg, #FFFFFF 0%, #E0E0E0 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        
+        .progress-ring-circle {
+            transition: stroke-dashoffset 0.35s;
+            transform: rotate(-90deg);
+            transform-origin: 50% 50%;
+        }
+
+        @keyframes pulse-glow {
+            0%, 100% { filter: drop-shadow(0 0 8px rgba(255, 215, 0, 0.5)); }
+            50% { filter: drop-shadow(0 0 15px rgba(255, 215, 0, 0.8)); }
+        }
+        
+        .animate-glow {
+            animation: pulse-glow 3s infinite;
+        }
+    </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-black text-white font-display min-h-screen flex flex-col antialiased selection:bg-primary selection:text-white">
+<!-- Header -->
+<header class="flex items-center justify-between px-4 py-4 pt-6 z-10">
+<button class="flex size-10 items-center justify-center rounded-full text-white/70 hover:bg-white/10 transition-colors">
+<span class="material-symbols-outlined !text-[28px]">expand_more</span>
+</button>
+<div class="flex flex-col items-center">
+<span class="text-xs font-bold tracking-[0.2em] uppercase text-primary mb-1">Tracking Active</span>
+<div class="h-1 w-1 rounded-full bg-cyber-yellow animate-pulse"></div>
+</div>
+<button class="flex size-10 items-center justify-center rounded-full text-white/70 hover:bg-white/10 transition-colors">
+<span class="material-symbols-outlined">more_vert</span>
+</button>
+</header>
+<!-- Main Content Area -->
+<main class="flex-1 flex flex-col px-6 relative z-0">
+<!-- Abstract Background Glows -->
+<div class="absolute top-10 left-1/2 -translate-x-1/2 w-64 h-64 bg-primary/20 rounded-full blur-[100px] pointer-events-none -z-10"></div>
+<div class="absolute bottom-20 right-0 w-48 h-48 bg-cyber-yellow/10 rounded-full blur-[80px] pointer-events-none -z-10"></div>
+<!-- Central Hub -->
+<div class="flex flex-col items-center justify-center mt-4 mb-8">
+<h1 class="text-[32px] font-bold tracking-tight text-cyber-yellow drop-shadow-[0_0_10px_rgba(255,215,0,0.5)] mb-8">Order #554</h1>
+<!-- Circular Progress Ring -->
+<div class="relative w-64 h-64 flex items-center justify-center">
+<!-- Background Ring -->
+<svg class="w-full h-full" viewbox="0 0 100 100">
+<circle class="text-white/10 stroke-current" cx="50" cy="50" fill="transparent" r="46" stroke-width="4"></circle>
+<!-- Progress Ring (80%) -->
+<circle class="text-cyber-yellow progress-ring-circle stroke-current animate-glow" cx="50" cy="50" fill="transparent" r="46" stroke-dasharray="289.02652413026095" stroke-dashoffset="57.80530482605219" stroke-linecap="round" stroke-width="4"></circle>
+</svg>
+<!-- Center Content -->
+<div class="absolute inset-0 flex flex-col items-center justify-center">
+<span class="material-symbols-outlined text-4xl text-cyber-yellow mb-2 drop-shadow-[0_0_8px_rgba(255,215,0,0.6)]">local_shipping</span>
+<span class="text-4xl font-bold text-white tracking-tighter">8 min</span>
+<span class="text-sm font-medium text-white/60 tracking-wider uppercase mt-1">Arriving Soon</span>
+</div>
+</div>
+</div>
+<!-- Timeline / Status -->
+<div class="flex flex-col gap-4 mb-8">
+<!-- Active Step -->
+<div class="flex items-center gap-4 p-4 rounded-xl bg-white/5 border border-white/10 backdrop-blur-sm">
+<div class="flex flex-col items-center gap-1">
+<div class="w-3 h-3 rounded-full bg-cyber-yellow shadow-[0_0_10px_rgba(255,215,0,0.8)]"></div>
+<div class="w-[2px] h-8 bg-gradient-to-b from-cyber-yellow to-white/10"></div>
+</div>
+<div class="flex-1 pb-2">
+<div class="flex justify-between items-center mb-1">
+<h3 class="text-lg font-bold text-white">Out for Delivery</h3>
+<span class="text-xs font-mono text-cyber-yellow">12:42 PM</span>
+</div>
+<p class="text-sm text-white/60">Your drone is navigating to the drop zone.</p>
+</div>
+</div>
+<!-- Past Steps (Collapsed visual) -->
+<div class="flex items-center justify-between px-2 opacity-50">
+<div class="flex items-center gap-3">
+<span class="material-symbols-outlined text-primary text-xl">check_circle</span>
+<span class="text-sm font-medium text-white">Order Confirmed</span>
+</div>
+<div class="w-8 h-[1px] bg-white/20"></div>
+<div class="flex items-center gap-3">
+<span class="material-symbols-outlined text-primary text-xl">soup_kitchen</span>
+<span class="text-sm font-medium text-white">Prepared</span>
+</div>
+</div>
+</div>
+<!-- Driver Info Card -->
+<div class="flex items-center justify-between bg-white/5 border border-white/10 rounded-xl p-4 mb-6">
+<div class="flex items-center gap-4">
+<div class="relative">
+<div class="w-14 h-14 rounded-full bg-cover bg-center border-2 border-primary shadow-neon-purple" data-alt="Avatar of the delivery driver" style="background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuCtkOJQ1h5uEFdgkZ6I60uErBwg0fy9Bbq0NZ7XJ5MvOgiYQzD2np9Ez7Kw9N9XWMjjvsTSkIfXc_KmzOSoAbmdevDqujBHuSDiRbviw9mHZ0YrquxLM3RlVfb8WDOFc3TTt6qbVg9yKuWz1ttYEktkowc-OTpNBsSPKkDixW86ilttPrsWM2duoDrTHM3o0rzH7-J_4fc-dEjztXqH5EwassTv9eUdFNj5WoQllVjjn86UYw7PwDspnB4u_N3XhPaPRYIlDc992gw');">
+</div>
+<div class="absolute -bottom-1 -right-1 w-5 h-5 bg-black rounded-full flex items-center justify-center">
+<div class="w-3 h-3 bg-green-500 rounded-full"></div>
+</div>
+</div>
+<div class="flex flex-col">
+<span class="text-lg font-bold text-white">Kael</span>
+<span class="text-sm text-primary font-medium tracking-wide">Drone Unit 7</span>
+</div>
+</div>
+<button class="w-12 h-12 flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors border border-white/5">
+<span class="material-symbols-outlined">call</span>
+</button>
+</div>
+</main>
+<!-- Bottom Actions -->
+<div class="p-6 pt-2 bg-gradient-to-t from-black via-black to-transparent z-10 mt-auto">
+<button class="w-full h-14 bg-primary hover:bg-primary/90 rounded-xl flex items-center justify-center gap-3 shadow-neon-purple transition-all active:scale-[0.98] group">
+<span class="material-symbols-outlined group-hover:animate-pulse">phone_in_talk</span>
+<span class="text-lg font-bold text-white tracking-wide">Call Restaurant</span>
+</button>
+<div class="mt-4 flex justify-center">
+<button class="text-sm font-medium text-primary/80 hover:text-white transition-colors flex items-center gap-1">
+                View Receipt 
+                <span class="material-symbols-outlined text-base">arrow_forward</span>
+</button>
+</div>
+</div>
+</body></html>

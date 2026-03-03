@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html class="dark" dir="rtl" lang="ar"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>لوحة تحكم المطبخ</title>
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@200;300;400;500;700;800;900&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    colors: {
+                        "primary": "#ff6a00",
+                        "background-light": "#f8f7f5",
+                        "background-dark": "#111111","card-dark": "#1e1e1e",
+                        "status-new": "#FFD700",
+                        "status-cooking": "#ff6a00",
+                        "status-ready": "#00E676",
+                    },
+                    fontFamily: {
+                        "display": ["Tajawal", "sans-serif"]
+                    },
+                    borderRadius: { "DEFAULT": "1rem", "lg": "2rem", "xl": "3rem", "full": "9999px" },
+                },
+            },
+        }
+    </script>
+<style>.no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }.no-scrollbar {
+            -ms-overflow-style: none;scrollbar-width: none;}
+    </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-background-dark text-white font-display h-screen flex flex-col overflow-hidden">
+<header class="flex items-center justify-between px-4 py-3 bg-[#1a1a1a] border-b border-gray-800 shrink-0 z-20">
+<div class="flex flex-col">
+<h1 class="text-white text-lg font-bold tracking-tight">لوحة تحكم المطبخ</h1>
+<p class="text-gray-400 text-xs font-medium">المحطة: شواية ومقلاة</p>
+</div>
+<div class="flex items-center gap-4">
+<div class="text-left hidden sm:block">
+<p class="text-white text-sm font-bold">12:45 م</p>
+<p class="text-gray-400 text-xs">وقت الذروة</p>
+</div>
+<div class="flex items-center gap-2 bg-green-900/30 px-3 py-1.5 rounded-full border border-green-700/50">
+<div class="w-2 h-2 rounded-full bg-green-500 animate-pulse"></div>
+<span class="text-green-400 text-sm font-bold tracking-wide">مباشر</span>
+</div>
+<button class="material-symbols-outlined text-gray-400 hover:text-white">settings</button>
+</div>
+</header>
+<main class="flex-1 w-full overflow-x-auto overflow-y-hidden snap-x snap-mandatory flex gap-4 p-4 no-scrollbar bg-background-dark">
+<section class="min-w-[85vw] md:min-w-[400px] h-full flex flex-col snap-center rounded-xl bg-[#161616] border border-gray-800 overflow-hidden">
+<div class="p-4 bg-[#161616] border-b border-gray-800 flex items-center justify-between sticky top-0 z-10">
+<div class="flex items-center gap-2">
+<div class="w-3 h-3 rounded-full bg-status-new shadow-[0_0_8px_rgba(255,215,0,0.6)]"></div>
+<h2 class="text-status-new text-lg font-black tracking-wide">طلبات جديدة</h2>
+</div>
+<span class="bg-status-new/10 text-status-new px-2 py-0.5 rounded text-sm font-bold">3</span>
+</div>
+<div class="flex-1 overflow-y-auto p-3 space-y-3">
+<article class="flex flex-col bg-card-dark p-5 rounded-xl border-r-4 border-status-new shadow-lg relative group">
+<div class="flex justify-between items-start mb-4">
+<h3 class="text-5xl font-black text-white tracking-tighter" dir="ltr">#405</h3>
+<div class="flex flex-col items-end">
+<div class="flex items-center gap-1 bg-gray-800 px-3 py-1 rounded-full border border-gray-700">
+<span class="material-symbols-outlined text-gray-400 text-sm">schedule</span>
+<span class="text-white font-mono font-bold" dir="ltr">00:45</span>
+</div>
+</div>
+</div>
+<div class="flex-1 space-y-3 mb-6">
+<div class="flex items-start gap-3">
+<span class="bg-gray-800 text-white font-bold px-2 py-0.5 rounded text-lg min-w-[32px] text-center" dir="ltr">2x</span>
+<div class="flex flex-col">
+<span class="text-xl font-bold text-gray-100">كلاسيك برجر</span>
+<span class="text-gray-400 text-base">وسط، بدون بصل</span>
+</div>
+</div>
+<div class="flex items-start gap-3">
+<span class="bg-gray-800 text-white font-bold px-2 py-0.5 rounded text-lg min-w-[32px] text-center" dir="ltr">1x</span>
+<div class="flex flex-col">
+<span class="text-xl font-bold text-gray-100">بطاطس حجم كبير</span>
+<span class="text-gray-400 text-base">ملح زيادة</span>
+</div>
+</div>
+</div>
+<button class="w-full h-14 bg-status-new/10 border-2 border-status-new hover:bg-status-new hover:text-black text-status-new transition-colors rounded-full flex items-center justify-center gap-2 mt-auto active:scale-95">
+<span class="material-symbols-outlined text-2xl font-bold">check_circle</span>
+<span class="text-lg font-black tracking-wide">قبول</span>
+</button>
+</article>
+<article class="flex flex-col bg-card-dark p-5 rounded-xl border-r-4 border-status-new shadow-lg relative group">
+<div class="flex justify-between items-start mb-4">
+<h3 class="text-5xl font-black text-white tracking-tighter" dir="ltr">#406</h3>
+<div class="flex items-center gap-1 bg-gray-800 px-3 py-1 rounded-full border border-gray-700">
+<span class="material-symbols-outlined text-gray-400 text-sm">schedule</span>
+<span class="text-white font-mono font-bold" dir="ltr">00:12</span>
+</div>
+</div>
+<div class="flex-1 space-y-3 mb-6">
+<div class="flex items-start gap-3">
+<span class="bg-gray-800 text-white font-bold px-2 py-0.5 rounded text-lg min-w-[32px] text-center" dir="ltr">1x</span>
+<div class="flex flex-col">
+<span class="text-xl font-bold text-gray-100">سلطة سيزر</span>
+<span class="text-gray-400 text-base">إضافة دجاج</span>
+</div>
+</div>
+</div>
+<button class="w-full h-14 bg-status-new/10 border-2 border-status-new hover:bg-status-new hover:text-black text-status-new transition-colors rounded-full flex items-center justify-center gap-2 mt-auto active:scale-95">
+<span class="material-symbols-outlined text-2xl font-bold">check_circle</span>
+<span class="text-lg font-black tracking-wide">قبول</span>
+</button>
+</article>
+</div>
+</section>
+<section class="min-w-[85vw] md:min-w-[400px] h-full flex flex-col snap-center rounded-xl bg-[#161616] border border-gray-800 overflow-hidden">
+<div class="p-4 bg-[#161616] border-b border-gray-800 flex items-center justify-between sticky top-0 z-10">
+<div class="flex items-center gap-2">
+<div class="w-3 h-3 rounded-full bg-status-cooking shadow-[0_0_8px_rgba(255,106,0,0.6)]"></div>
+<h2 class="text-status-cooking text-lg font-black tracking-wide">يتم الطبخ</h2>
+</div>
+<span class="bg-status-cooking/10 text-status-cooking px-2 py-0.5 rounded text-sm font-bold">2</span>
+</div>
+<div class="flex-1 overflow-y-auto p-3 space-y-3">
+<article class="flex flex-col bg-card-dark p-5 rounded-xl border-r-4 border-status-cooking shadow-lg relative">
+<div class="flex justify-between items-start mb-4">
+<h3 class="text-5xl font-black text-white tracking-tighter" dir="ltr">#402</h3>
+<div class="flex flex-col items-end gap-1">
+<div class="flex items-center gap-1 bg-red-900/40 px-3 py-1 rounded-full border border-red-700 animate-pulse">
+<span class="material-symbols-outlined text-red-400 text-sm">warning</span>
+<span class="text-red-100 font-mono font-bold" dir="ltr">15:12</span>
+</div>
+</div>
+</div>
+<div class="flex-1 space-y-3 mb-6">
+<div class="flex items-start gap-3">
+<span class="bg-gray-800 text-white font-bold px-2 py-0.5 rounded text-lg min-w-[32px] text-center" dir="ltr">1x</span>
+<div class="flex flex-col">
+<span class="text-xl font-bold text-gray-100">ستيك ريب آي</span>
+<span class="text-status-cooking font-bold text-base">متوسط الاستواء</span>
+</div>
+</div>
+<div class="flex items-start gap-3">
+<span class="bg-gray-800 text-white font-bold px-2 py-0.5 rounded text-lg min-w-[32px] text-center" dir="ltr">1x</span>
+<div class="flex flex-col">
+<span class="text-xl font-bold text-gray-100">سلطة الحديقة</span>
+<span class="text-gray-400 text-base">صلصة رانش جانبي</span>
+</div>
+</div>
+</div>
+<button class="w-full h-16 bg-status-cooking hover:bg-orange-600 text-white rounded-full flex items-center justify-center gap-2 mt-auto shadow-[0_4px_14px_rgba(255,106,0,0.4)] active:scale-95 transition-all">
+<span class="material-symbols-outlined text-3xl">soup_kitchen</span>
+<span class="text-xl font-black tracking-wide">جاهز</span>
+</button>
+</article>
+<article class="flex flex-col bg-card-dark p-5 rounded-xl border-r-4 border-status-cooking shadow-lg relative opacity-80">
+<div class="flex justify-between items-start mb-4">
+<h3 class="text-5xl font-black text-white tracking-tighter" dir="ltr">#404</h3>
+<div class="flex items-center gap-1 bg-gray-800 px-3 py-1 rounded-full border border-gray-700">
+<span class="material-symbols-outlined text-gray-400 text-sm">schedule</span>
+<span class="text-white font-mono font-bold" dir="ltr">04:30</span>
+</div>
+</div>
+<div class="flex-1 space-y-3 mb-6">
+<div class="flex items-start gap-3">
+<span class="bg-gray-800 text-white font-bold px-2 py-0.5 rounded text-lg min-w-[32px] text-center" dir="ltr">3x</span>
+<div class="flex flex-col">
+<span class="text-xl font-bold text-gray-100">تاكو السمك</span>
+<span class="text-gray-400 text-base">صوص حار</span>
+</div>
+</div>
+</div>
+<button class="w-full h-16 bg-status-cooking hover:bg-orange-600 text-white rounded-full flex items-center justify-center gap-2 mt-auto shadow-[0_4px_14px_rgba(255,106,0,0.4)] active:scale-95 transition-all">
+<span class="material-symbols-outlined text-3xl">soup_kitchen</span>
+<span class="text-xl font-black tracking-wide">جاهز</span>
+</button>
+</article>
+</div>
+</section>
+<section class="min-w-[85vw] md:min-w-[400px] h-full flex flex-col snap-center rounded-xl bg-[#161616] border border-gray-800 overflow-hidden">
+<div class="p-4 bg-[#161616] border-b border-gray-800 flex items-center justify-between sticky top-0 z-10">
+<div class="flex items-center gap-2">
+<div class="w-3 h-3 rounded-full bg-status-ready shadow-[0_0_8px_rgba(0,230,118,0.6)]"></div>
+<h2 class="text-status-ready text-lg font-black tracking-wide">جاهز</h2>
+</div>
+<span class="bg-status-ready/10 text-status-ready px-2 py-0.5 rounded text-sm font-bold">1</span>
+</div>
+<div class="flex-1 overflow-y-auto p-3 space-y-3">
+<article class="flex flex-col bg-card-dark p-5 rounded-xl border-r-4 border-status-ready shadow-lg relative">
+<div class="flex justify-between items-start mb-4">
+<h3 class="text-5xl font-black text-white tracking-tighter opacity-90" dir="ltr">#399</h3>
+<div class="flex items-center gap-1 bg-green-900/20 px-3 py-1 rounded-full border border-green-800/50">
+<span class="material-symbols-outlined text-green-400 text-sm">done_all</span>
+<span class="text-green-100 font-mono font-bold" dir="ltr">12:00</span>
+</div>
+</div>
+<div class="flex-1 space-y-3 mb-6 opacity-75">
+<div class="flex items-start gap-3">
+<span class="bg-gray-800 text-white font-bold px-2 py-0.5 rounded text-lg min-w-[32px] text-center" dir="ltr">4x</span>
+<div class="flex flex-col">
+<span class="text-xl font-bold text-gray-100">تاكو حار</span>
+<span class="text-gray-400 text-base">ليمون إضافي</span>
+</div>
+</div>
+</div>
+<button class="w-full h-16 bg-status-ready hover:bg-green-500 text-black rounded-full flex items-center justify-center gap-2 mt-auto shadow-[0_4px_14px_rgba(0,230,118,0.4)] active:scale-95 transition-all">
+<span class="material-symbols-outlined text-3xl font-bold">room_service</span>
+<span class="text-xl font-black tracking-wide">تم التسليم</span>
+</button>
+</article>
+</div>
+</section>
+</main>
+<div class="flex justify-center gap-2 pb-4 pt-2 bg-background-dark md:hidden">
+<div class="w-2 h-2 rounded-full bg-status-new opacity-50"></div>
+<div class="w-2 h-2 rounded-full bg-status-cooking opacity-100"></div>
+<div class="w-2 h-2 rounded-full bg-status-ready opacity-50"></div>
+</div>
+
+</body></html>
