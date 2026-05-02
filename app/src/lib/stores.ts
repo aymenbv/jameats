@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import type { MenuItem, Order, OrderItem, OrderStatus, Restaurant, User } from './supabase'
+import type { MenuItem, Order, OrderItem, OrderStatus, Restaurant, User } from './types'
 
 // ============ CART STORE ============
 interface CartItem extends OrderItem {

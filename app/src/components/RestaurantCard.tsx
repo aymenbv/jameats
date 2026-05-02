@@ -3,7 +3,7 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import { Star, Clock, Heart } from 'lucide-react'
-import type { Restaurant } from '@/lib/supabase'
+import type { Restaurant } from '@/lib/types'
 
 interface RestaurantCardProps {
     restaurant: Restaurant & {

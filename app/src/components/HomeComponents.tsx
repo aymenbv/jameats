@@ -15,7 +15,7 @@ export function Header({
     profileImage = 'https://lh3.googleusercontent.com/aida-public/AB6AXuB3cr5_S0Wace9t22s3APWNdMPpF-ElpWEy666hqyq3mY-8vE4dLmVXiPVknp7_UPs4HwoOIA9xJRTKSnsXJwC2kwzhpXhzXWjzjMKHa1FO4Jmx1vTwjUqs9LBdSulRFm0SySujXGBSqogFK5LW94OILmWIhFmrTkfTMAHiXAMq_2h_bZ3_8TJz7PpYEhOIv5R4xtPlxiBAaG3WBWZ-WYW41-DI32Hg_w6-b0JF-68vIBLD0FgI9prGFjXnyYDp__UgWBa97-cu8t0'
 }: HeaderProps) {
     return (
-        <header className="flex items-center justify-between px-6 py-4 sticky top-0 z-30 glass">
+        <header className="flex items-center justify-between px-6 py-4 sticky top-0 z-30 glass w-full">
             {/* Profile */}
             <Link href="/profile" className="transition-transform hover:scale-105 active:scale-95 group">
                 <div className="h-11 w-11 rounded-[1.2rem] overflow-hidden relative border border-[var(--border)] shadow-sm group-hover:shadow-md transition-shadow">
@@ -71,7 +71,7 @@ export function Greeting({ userName = 'أحمد' }: GreetingProps) {
 
 export function SearchBar() {
     return (
-        <section className="px-6 py-4 relative z-10">
+        <section className="px-6 py-4 relative z-10 w-full">
             <Link href="/search" className="block w-full group">
                 <div className="flex items-center gap-3 px-5 py-4 bg-[var(--surface)] rounded-[1.5rem] border border-[var(--border)] shadow-[var(--shadow-sm)] transition-all duration-300 group-hover:shadow-[var(--shadow-md)] group-hover:scale-[1.01] group-hover:border-[var(--border-light)]">
                     <Search size={22} className="text-[var(--text-muted)] group-hover:text-[var(--primary)] transition-colors" />

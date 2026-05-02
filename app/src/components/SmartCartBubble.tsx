@@ -17,8 +17,13 @@ export function SmartCartBubble({ className = '' }: SmartCartBubbleProps) {
     const itemCount = getItemCount()
     const router = useRouter()
 
+    const [mounted, setMounted] = useState(false)
     const [isExpanded, setIsExpanded] = useState(false)
     const [isDragging, setIsDragging] = useState(false)
+
+    useEffect(() => {
+        setMounted(true)
+    }, [])
 
     // Framer motion drag state
     const controls = useAnimation()
@@ -101,9 +106,8 @@ export function SmartCartBubble({ className = '' }: SmartCartBubbleProps) {
         closeAnimations(() => setIsExpanded(false))
     }
 
-    // Determine what to render based on activeOrder vs itemCount
-    // We only hide the bubble completely if no active order AND empty cart
-    if (!activeOrder && itemCount === 0) return null
+    // Avoid rendering on server to prevent Hydration Mismatch for persisted stores
+    if (!mounted) return null
 
     // Setup Ring properties if active order
     let progress = 0
@@ -140,13 +144,14 @@ export function SmartCartBubble({ className = '' }: SmartCartBubbleProps) {
             {/* Draggable Bubble */}
             {!isExpanded && (
                 <motion.div
+                    data-testid="smart-cart-bubble"
                     drag
                     dragMomentum={false}
                     onDragStart={() => setIsDragging(true)}
                     onDragEnd={handleDragEnd}
                     animate={controls}
                     style={{ x, y }}
-                    className={`fixed bottom-[100px] right-5 z-50 hover-lift touch-none cursor-grab active:cursor-grabbing ${className}`}
+                    className={`fixed bottom-[100px] right-5 z-[60] hover-lift touch-none cursor-grab active:cursor-grabbing ${className}`}
                 >
                     <div
                         onClick={handleClick}

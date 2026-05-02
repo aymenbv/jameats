@@ -91,7 +91,7 @@ export default function OrdersPage() {
     }, [activeTab]) // Re-animate on tab switch
 
     return (
-        <div ref={containerRef} className="min-h-screen pb-28 bg-[var(--background)]">
+        <div ref={containerRef} className="min-h-screen pb-28 bg-[var(--background)] max-w-7xl mx-auto">
             {/* Header Cinematic */}
             <div className="sticky top-0 z-30 glass pt-8 px-6 pb-4 border-b border-[var(--border-light)] transform-gpu">
                 <h1 className="text-3xl font-bold font-drama italic tracking-tight mb-4 text-[var(--text-primary)]">سجل الطلبات</h1>
@@ -120,7 +120,7 @@ export default function OrdersPage() {
             </div>
 
             {/* Orders List */}
-            <div className="px-6 space-y-4 mt-6">
+            <div className={`px-6 mt-6 ${displayOrders.length > 0 ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6' : ''}`}>
                 {displayOrders.length === 0 ? (
                     <div className="text-center py-20 flex flex-col items-center">
                         <div className="w-24 h-24 rounded-full bg-[var(--surface)] border border-[var(--border)] flex items-center justify-center mb-6">

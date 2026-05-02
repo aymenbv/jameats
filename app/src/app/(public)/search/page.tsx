@@ -1,27 +1,50 @@
 'use client'
 
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
+import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import Image from 'next/image'
 import gsap from 'gsap'
 import { RestaurantCard } from '@/components'
-import { Search, History, SearchX, Compass, Sparkles, UtensilsCrossed } from 'lucide-react'
-import { supabase } from '@/lib/supabase'
-import { useDebounce } from '@/hooks/useDebounce'
+import { Search, History, SearchX, Compass, Sparkles, UtensilsCrossed, X } from 'lucide-react'
+import { useFuseSearch } from '@/hooks/useFuseSearch'
 
 type FilterType = 'all' | 'restaurants' | 'products'
 
 export default function SearchPage() {
-    const [query, setQuery] = useState('')
+    const router = useRouter()
     const [activeFilter, setActiveFilter] = useState<FilterType>('all')
-    const [restaurants, setRestaurants] = useState<any[]>([])
-    const [products, setProducts] = useState<any[]>([])
-    const [isLoading, setIsLoading] = useState(false)
-    const [hasSearched, setHasSearched] = useState(false)
     const containerRef = useRef<HTMLDivElement>(null)
 
-    // Debounce the query by 300ms to avoid hammering the database
-    const debouncedQuery = useDebounce(query.trim(), 300)
+    // Close search page handler
+    const handleClose = useCallback(() => {
+        router.push('/')
+    }, [router])
+
+    // Escape key listener — reliably closes search regardless of focus/query state
+    useEffect(() => {
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                e.preventDefault()
+                e.stopPropagation()
+                handleClose()
+            }
+        }
+        document.addEventListener('keydown', handleKeyDown)
+        return () => document.removeEventListener('keydown', handleKeyDown)
+    }, [handleClose])
+
+    // Use the extracted hook for all search logic
+    const {
+        query,
+        setQuery,
+        debouncedQuery,
+        restaurants,
+        products,
+        isBootstrapping,
+        isSearching,
+        hasSearched,
+    } = useFuseSearch()
 
     const recentSearches = ['شاورما', 'البيتزا الإيطالية', 'السوشي المعاصر', 'نخبة البرغر']
     const popularCategories = [
@@ -33,43 +56,6 @@ export default function SearchPage() {
         { icon: '☕', label: 'قهوة مختصة', count: 9 },
     ]
 
-    // Fetch results from Supabase when the debounced query changes
-    useEffect(() => {
-        const fetchResults = async () => {
-            if (!debouncedQuery) {
-                setRestaurants([])
-                setProducts([])
-                setHasSearched(false)
-                return
-            }
-
-            setIsLoading(true)
-            const searchPattern = `%${debouncedQuery}%`
-
-            // Multi-column search using .or() for broader matching
-            const [restRes, prodRes] = await Promise.all([
-                supabase
-                    .from('restaurants')
-                    .select('*')
-                    .or(`name.ilike.${searchPattern},username.ilike.${searchPattern}`)
-                    .limit(10),
-                supabase
-                    .from('menu_items')
-                    .select('*, restaurants(name)')
-                    .or(`name.ilike.${searchPattern},description.ilike.${searchPattern},category.ilike.${searchPattern}`)
-                    .limit(15)
-            ])
-
-            if (restRes.data) setRestaurants(restRes.data)
-            if (prodRes.data) setProducts(prodRes.data)
-
-            setHasSearched(true)
-            setIsLoading(false)
-        }
-
-        fetchResults()
-    }, [debouncedQuery])
-
     // GSAP staggered entrance animation
     useEffect(() => {
         const ctx = gsap.context(() => {
@@ -79,13 +65,13 @@ export default function SearchPage() {
             )
         }, containerRef)
         return () => ctx.revert()
-    }, [debouncedQuery, activeFilter, isLoading])
+    }, [debouncedQuery, activeFilter, isSearching])
 
     // Determine what's visible based on current filter
     const visibleRestaurants = (activeFilter === 'all' || activeFilter === 'restaurants') ? restaurants : []
     const visibleProducts = (activeFilter === 'all' || activeFilter === 'products') ? products : []
     const totalResults = visibleRestaurants.length + visibleProducts.length
-    const showEmptyState = hasSearched && !isLoading && totalResults === 0
+    const showEmptyState = hasSearched && !isSearching && totalResults === 0
 
     const renderProducts = () => (
         <div className="grid grid-cols-1 gap-4 animate-stagger">
@@ -102,15 +88,15 @@ export default function SearchPage() {
                             </div>
                         )}
                         <div className="flex-1 min-w-0 py-1 flex flex-col justify-center">
-                            <h3 className="font-bold text-base font-drama tracking-tight text-[var(--text-primary)] group-hover:text-[var(--primary)] transition-colors line-clamp-1">{product.name}</h3>
-                            {product.description && (
-                                <p className="text-[11px] font-medium text-[var(--text-muted)] mt-0.5 line-clamp-1">{product.description}</p>
+                            <h3 className="font-bold text-base font-drama tracking-tight text-[var(--text-primary)] group-hover:text-[var(--primary)] transition-colors line-clamp-1">{product.name_ar || product.name}</h3>
+                            {(product.description_ar || product.description) && (
+                                <p className="text-[11px] font-medium text-[var(--text-muted)] mt-0.5 line-clamp-1">{product.description_ar || product.description}</p>
                             )}
                             <div className="flex items-center justify-between mt-1.5">
                                 <p className="font-bold text-sm text-[var(--primary)] font-drama" dir="ltr">{product.price_da} DZD</p>
                                 {product.restaurants?.name && (
                                     <span className="text-[10px] font-bold text-[var(--text-muted)] bg-[var(--background)] px-2 py-0.5 rounded-full border border-[var(--border)]">
-                                        {product.restaurants.name}
+                                        {product.restaurants.name_ar || product.restaurants.name}
                                     </span>
                                 )}
                             </div>
@@ -130,24 +116,36 @@ export default function SearchPage() {
     )
 
     return (
-        <div ref={containerRef} className="min-h-screen px-6 pt-8 bg-[var(--background)]">
+        <div ref={containerRef} className="min-h-screen px-6 pt-8 bg-[var(--background)] max-w-7xl mx-auto">
             <h1 className="text-3xl font-bold font-drama tracking-tight text-[var(--text-primary)] mb-6 animate-stagger">
                 اكتشف المذاق الأرقى
             </h1>
 
             {/* Search Input */}
             <div className="relative mb-6 animate-stagger group">
-                <div className="absolute inset-y-0 right-0 pr-5 flex items-center pointer-events-none">
-                    <Search size={20} className="text-[var(--text-muted)] group-focus-within:text-[var(--primary)] transition-colors" />
+                <div className="absolute inset-y-0 left-0 pl-5 flex items-center pointer-events-none text-[var(--text-muted)] group-focus-within:text-[var(--primary)] transition-colors">
+                    <Search size={20} />
                 </div>
                 <input
                     type="text"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="ابحث عن مطاعم، أطباق، أو فئات..."
-                    className="w-full pl-5 pr-14 py-4 bg-[var(--surface)] rounded-[2rem] border border-[var(--border)] focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary-soft)] outline-none transition-all text-sm font-medium shadow-[var(--shadow-sm)] hover:shadow-[var(--shadow-md)]"
+                    className="w-full pr-14 pl-14 py-4 bg-[var(--surface)] rounded-[2rem] border border-[var(--border)] focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary-soft)] outline-none transition-all text-sm font-medium shadow-[var(--shadow-sm)] hover:shadow-[var(--shadow-md)]"
                     autoFocus
+                    data-testid="search-input"
                 />
+                {/* Close Button */}
+                <button
+                    onClick={handleClose}
+                    className="absolute inset-y-0 right-0 pr-5 flex items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
+                    aria-label="Close search"
+                    data-testid="search-close-button"
+                >
+                    <div className="w-8 h-8 rounded-full bg-[var(--background)] border border-[var(--border)] flex items-center justify-center hover:bg-[var(--surface)] hover:border-[var(--text-muted)] transition-all hover:scale-110 active:scale-95">
+                        <X size={16} />
+                    </div>
+                </button>
             </div>
 
             {/* Filter Tabs / Pills */}
@@ -161,15 +159,15 @@ export default function SearchPage() {
                         key={filter.id}
                         onClick={() => setActiveFilter(filter.id)}
                         className={`px-6 py-2.5 rounded-full text-xs font-bold whitespace-nowrap transition-all duration-300 flex items-center gap-2 ${activeFilter === filter.id
-                                ? 'bg-[var(--text-primary)] text-[var(--background)] shadow-[var(--shadow-md)]'
-                                : 'bg-[var(--surface)] text-[var(--text-secondary)] border border-[var(--border)] hover:border-[var(--text-primary)] hover:text-[var(--text-primary)]'
+                            ? 'bg-[var(--text-primary)] text-[var(--background)] shadow-[var(--shadow-md)]'
+                            : 'bg-[var(--surface)] text-[var(--text-secondary)] border border-[var(--border)] hover:border-[var(--text-primary)] hover:text-[var(--text-primary)]'
                             }`}
                     >
                         {filter.label}
                         {hasSearched && debouncedQuery && (
                             <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${activeFilter === filter.id
-                                    ? 'bg-[var(--background)]/20'
-                                    : 'bg-[var(--background)] border border-[var(--border)]'
+                                ? 'bg-[var(--background)]/20'
+                                : 'bg-[var(--background)] border border-[var(--border)]'
                                 }`}>
                                 {filter.count}
                             </span>
@@ -226,7 +224,7 @@ export default function SearchPage() {
                         </div>
                     </section>
                 </>
-            ) : isLoading ? (
+            ) : (isSearching || isBootstrapping) ? (
                 /* Loading State */
                 <div className="animate-stagger text-center py-20 flex flex-col items-center justify-center">
                     <div className="w-12 h-12 border-4 border-[var(--primary-soft)] border-t-[var(--primary)] rounded-full animate-spin mb-5" />
@@ -235,7 +233,12 @@ export default function SearchPage() {
                 </div>
             ) : showEmptyState ? (
                 /* Enhanced Empty State */
-                <div className="animate-stagger text-center py-16 flex flex-col items-center justify-center">
+                <div
+                    className="animate-stagger text-center py-16 flex flex-col items-center justify-center"
+                    data-testid="search-no-results"
+                    role="status"
+                    aria-live="polite"
+                >
                     <div className="relative mb-8">
                         <div className="w-28 h-28 bg-[var(--surface)] border-2 border-dashed border-[var(--border)] rounded-[2.5rem] flex items-center justify-center shadow-[var(--shadow-sm)]">
                             <SearchX size={40} className="text-[var(--text-muted)]" strokeWidth={1.5} />
@@ -244,12 +247,15 @@ export default function SearchPage() {
                             <Sparkles size={14} className="text-[var(--primary)]" />
                         </div>
                     </div>
+                    {/* Hidden text for testing tools */}
+                    <span className="sr-only">No results</span>
                     <h3 className="text-[var(--text-primary)] font-drama text-2xl mb-3 italic tracking-tight">
                         لم نعثر على &quot;{debouncedQuery}&quot;
                     </h3>
                     <p className="text-sm font-medium text-[var(--text-secondary)] mb-2 max-w-xs">
                         لم نجد مطاعم أو وجبات بهذا الاسم في قاعدة بياناتنا.
                     </p>
+                    <p className="text-[var(--text-muted)] text-xs mb-1">No results found</p>
                     <p className="text-[11px] text-[var(--text-muted)] tracking-wide mb-8 max-w-xs">
                         💡 جرّب كلمات بحث مختلفة مثل &quot;بيتزا&quot;، &quot;شاورما&quot;، أو اسم مطعم معين
                     </p>

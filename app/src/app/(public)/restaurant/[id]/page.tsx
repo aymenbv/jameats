@@ -77,10 +77,10 @@ export default function RestaurantPage() {
     }, [])
 
     return (
-        <div className="bg-[var(--background)] min-h-screen">
+        <div className="bg-[var(--background)] min-h-screen max-w-7xl mx-auto">
             <div>
                 {/* Hero Section Cinematic */}
-                <div ref={heroRef} className="relative h-[35vh] w-full overflow-hidden rounded-b-[3rem] shadow-[var(--shadow-lg)]">
+                <div ref={heroRef} className="relative h-[35vh] lg:h-[45vh] w-full overflow-hidden rounded-b-[3rem] shadow-[var(--shadow-lg)]">
                     <Image
                         src={restaurant.image_url || 'https://lh3.googleusercontent.com/aida-public/AB6AXuBc0NFeB3GbETCo77KsiJAQhrfwKGKK4bz1Fu-0kD4LJqTy9jXcFmSJiTb372BNjrcyGNIDoIXhSQS549IwjLsIBP9lNwpJaANH2wjyUuetRVf8t9Xb_n0sSibI9VTM6XlR4ssehn-cq91FkA8TQgQ-BqkWziw_SJcfUPeqGp2ECyevOzRYiIPyNK9xnF3f1CUdGFAvDjbEiw98mCtnnFAyPgwSjZVLjxCibRkf7M1yYO3Oq2oBF1fBQgFJUYpqijtATUVLoRiOIwg'}
                         alt={restaurant.name}
@@ -134,7 +134,7 @@ export default function RestaurantPage() {
                 </div>
 
                 {/* Menu Layout */}
-                <div ref={menuRef} className="px-6 py-6 space-y-5">
+                <div ref={menuRef} className="px-6 py-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
                     {MENU_ITEMS.map((item) => (
                         <div key={item.id} className="menu-item card p-4 flex gap-4 group transition-all duration-300 hover:shadow-[var(--shadow-md)] hover:-translate-y-1 hover:border-[var(--primary-light)]">
                             <div className="relative w-28 h-28 rounded-[1.5rem] overflow-hidden shrink-0 border border-[var(--border)] shadow-sm">

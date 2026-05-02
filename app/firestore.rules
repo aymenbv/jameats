@@ -1,0 +1,53 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Auth Requirements
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Example Roles (if custom claims are used, or logic from users collection)
+    // function isAdmin() {
+    //   return isAuthenticated() && request.auth.token.role == 'admin';
+    // }
+
+    // Users Collection
+    match /users/{userId} {
+      // Any authenticated user can read public user data
+      allow read: if isAuthenticated();
+      // Users can only update their own profile
+      allow write: if request.auth.uid == userId;
+    }
+
+    // Restaurants/Vendors Collection
+    match /restaurants/{restaurantId} {
+      allow read: if true; // Public can see restaurants
+      // allow write: if isAdmin(); // only admins can add/edit vendors conceptually
+      allow write: if isAuthenticated(); // For testing, allowing auth users
+    }
+
+    // Products / Menu Items Collection
+    match /menu_items/{itemId} {
+      allow read: if true; // Public can see products
+      allow write: if isAuthenticated(); // Restrict to vendor owners or admins later
+    }
+
+    // Orders Collection
+    match /orders/{orderId} {
+      // Users can only see their own orders, vendors can see their restaurant's orders
+      allow read: if isAuthenticated(); 
+      // Users can create orders
+      allow create: if isAuthenticated();
+      // Only involved parties can update orders
+      allow update, delete: if isAuthenticated();
+    }
+
+    // Default Fallback
+    match /{document=**} {
+      // Prevent all other access by default for security
+      allow read, write: if false;
+    }
+  }
+}

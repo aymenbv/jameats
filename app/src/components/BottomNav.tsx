@@ -2,11 +2,12 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Home, Search, User } from 'lucide-react'
+import { Home, Search, ShoppingBag, User } from 'lucide-react'
 
 const navItems = [
     { icon: Home, label: 'الرئيسية', href: '/' },
     { icon: Search, label: 'بحث', href: '/search' },
+    { icon: ShoppingBag, label: 'السلة', href: '/cart' },
     { icon: User, label: 'حسابي', href: '/profile' },
 ]
 
@@ -23,6 +24,7 @@ export function BottomNav() {
                         <Link
                             key={item.href}
                             href={item.href}
+                            data-testid={`nav-${item.href.replace('/', '') || 'home'}`}
                             className="relative flex flex-col items-center justify-center p-2 rounded-[1.5rem] transition-all duration-300 hover:scale-110 active:scale-95 group"
                         >
                             <div className="relative">

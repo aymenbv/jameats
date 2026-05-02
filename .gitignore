@@ -1,0 +1,19 @@
+node_modules/
+.env
+.env.local
+.DS_Store
+
+# Root-level test/MCP files
+mcp_client.js
+mcp_config.json
+run_testsprite_test.js
+skill.md
+testsprite_tests/
+tools.json
+everything-claude-code
+package.json
+package-lock.json
+
+# Build artifacts
+.next/
+tsconfig.tsbuildinfo
