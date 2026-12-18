@@ -2,16 +2,9 @@
 
 import { useState, useEffect } from 'react'
 import Image from 'next/image'
+import { useRouter } from 'next/navigation'
 import { Timer, ArrowLeft } from 'lucide-react'
-
-interface FlashDeal {
-    id: string
-    title: string
-    discount_percent: number
-    restaurant_name: string
-    image_url: string
-    ends_at: string
-}
+import type { FlashDeal } from '@/lib/types'
 
 interface FlashDealCardProps {
     deal: FlashDeal
@@ -29,44 +22,49 @@ export function FlashDealCard({ deal, onClick }: FlashDealCardProps) {
     const [timeLeft, setTimeLeft] = useState(0)
 
     useEffect(() => {
-        const calculateTimeLeft = () => {
+        const tick = () => {
             const now = new Date().getTime()
             const end = new Date(deal.ends_at).getTime()
-            return Math.max(0, Math.floor((end - now) / 1000))
+            const remaining = Math.max(0, Math.floor((end - now) / 1000))
+            setTimeLeft(remaining)
+            if (remaining <= 0) clearInterval(intervalId)
         }
 
-        setTimeLeft(calculateTimeLeft())
+        const initialId = window.setTimeout(tick, 0)
+        const intervalId = window.setInterval(tick, 1000)
 
-        const timer = setInterval(() => {
-            const remaining = calculateTimeLeft()
-            setTimeLeft(remaining)
-            if (remaining <= 0) clearInterval(timer)
-        }, 1000)
-
-        return () => clearInterval(timer)
+        return () => {
+            clearTimeout(initialId)
+            clearInterval(intervalId)
+        }
     }, [deal.ends_at])
 
     if (timeLeft <= 0) return null
 
     return (
         <button
+            type="button"
             onClick={onClick}
             className="snap-center shrink-0 w-[85%] max-w-[320px] rounded-[2rem] relative overflow-hidden cursor-pointer group shadow-[var(--shadow-md)] transition-transform duration-500 hover:-translate-y-2 hover:shadow-[var(--shadow-lg)]"
         >
             {/* Background Image */}
             <div className="relative h-[180px] w-full">
-                <Image
-                    src={deal.image_url}
-                    alt={deal.title}
-                    fill
-                    className="object-cover transition-transform duration-700 ease-out group-hover:scale-110"
-                />
+                {deal.image_url ? (
+                    <Image
+                        src={deal.image_url}
+                        alt={deal.title}
+                        fill
+                        className="object-cover transition-transform duration-700 ease-out group-hover:scale-110"
+                    />
+                ) : (
+                    <div className="absolute inset-0 bg-gradient-to-br from-[var(--primary)]/40 via-[var(--primary-soft)] to-black/70" />
+                )}
                 <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent transition-opacity duration-300 group-hover:opacity-90" />
             </div>
 
             {/* Badge Overlay */}
-            <div className="absolute top-4 right-4 bg-[var(--warning)] px-3 py-1.5 rounded-full shadow-lg border border-white/10">
-                <span className="text-white text-xs font-bold tracking-wider">
+            <div className="absolute top-4 right-4 bg-[var(--warning-strong)] px-3 py-1.5 rounded-full shadow-lg border border-white/10">
+                <span className="text-white text-xs font-bold">
                     {deal.discount_percent}% خصم
                 </span>
             </div>
@@ -74,8 +72,8 @@ export function FlashDealCard({ deal, onClick }: FlashDealCardProps) {
             {/* Content overlay */}
             <div className="absolute bottom-0 left-0 right-0 p-5 text-white text-right">
                 <div className="flex items-center justify-between mb-2">
-                    <span className="text-[12px] font-medium opacity-90 tracking-wide text-[var(--primary-light)]">
-                        {deal.restaurant_name}
+                    <span className="text-[12px] font-medium opacity-90 text-[var(--primary-light)]">
+                        {deal.restaurant_name || ''}
                     </span>
                     <span className="text-[11px] font-mono opacity-90 flex items-center gap-1.5 bg-black/40 backdrop-blur-md px-2 py-1 rounded-lg border border-white/20">
                         <Timer size={12} className="text-[var(--primary)]" />
@@ -92,9 +90,14 @@ export function FlashDealCard({ deal, onClick }: FlashDealCardProps) {
 
 interface FlashDealsCarouselProps {
     deals: FlashDeal[]
+    onViewAll?: () => void
 }
 
-export function FlashDealsCarousel({ deals }: FlashDealsCarouselProps) {
+export function FlashDealsCarousel({ deals, onViewAll }: FlashDealsCarouselProps) {
+    const router = useRouter()
+
+    if (deals.length === 0) return null
+
     return (
         <section className="pt-6 pb-4">
             <div className="flex items-center justify-between px-6 mb-4">
@@ -102,37 +105,26 @@ export function FlashDealsCarousel({ deals }: FlashDealsCarouselProps) {
                     عروض النخبة الذكية
                     <span className="absolute -bottom-1 left-0 right-0 h-1 bg-[var(--primary-soft)] rounded-full hidden" />
                 </h2>
-                <button className="text-[11px] font-bold text-[var(--primary)] uppercase tracking-wider flex items-center gap-1 group">
+                <button
+                    type="button"
+                    onClick={onViewAll}
+                    disabled={!onViewAll}
+                    className="text-[11px] font-bold text-[var(--primary)] uppercase flex items-center gap-1 group disabled:opacity-50 disabled:cursor-not-allowed"
+                >
                     عرض الكل
                     <ArrowLeft size={14} className="transition-transform group-hover:-translate-x-1" />
                 </button>
             </div>
 
             <div className="flex overflow-x-auto snap-x snap-mandatory px-6 gap-4 no-scrollbar pb-4 pt-1">
-                {deals.map((deal, i) => (
-                    <FlashDealCard key={deal.id || i} deal={deal} />
+                {deals.map((deal) => (
+                    <FlashDealCard
+                        key={deal.id}
+                        deal={deal}
+                        onClick={() => router.push(`/restaurant/${deal.restaurant_id}`)}
+                    />
                 ))}
             </div>
         </section>
     )
 }
-
-// Sample data for demo
-export const sampleFlashDeals: FlashDeal[] = [
-    {
-        id: '1',
-        title: 'وجبة مجانية مع كل طلبين',
-        discount_percent: 50,
-        restaurant_name: 'شاورما ريم',
-        image_url: 'https://lh3.googleusercontent.com/aida-public/AB6AXuC553dAEcK3J5lFBMoTnb5ZDcjR6TkYfLOzz0lutJSbx-lkteTI_eojDwxqJwD2-MTENw1_-D7JEya197RMlhmT1SwHaYRooTrEuqmjI4dPUxMisDtLlP-zdjjGDHVHc6Mr8Kw0OqUxgu0--EUcGkJ1O4T2rZi2mBSEpfDJR2eEXXWf8aOrF8D9GU81Lxtw5hgRdN15fVfLZrGvPmiaT9TlVFvuwWuYseWCAxyh8uhLR_B3IRRJvFUdOp6ZwriutXlR-GXwZklIyuQ',
-        ends_at: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
-    },
-    {
-        id: '2',
-        title: 'توصيل مجاني للطلبات الكبيرة',
-        discount_percent: 100,
-        restaurant_name: 'ساكورا سوشي',
-        image_url: 'https://lh3.googleusercontent.com/aida-public/AB6AXuC2R9pOrWT8eoFkaTCbIDRakRDFYhTu28S7Al4ANeaIwnWETtEfmq7jJuNTPCVS6yq6KpM-xu_shFTM-iEJXB6VViB0K8VSPpOe9a7SI3QL0_Aq74CuQH4WpHBlFXnsvEhVP_FAXcDT3UfiMH-b9k-VqEKhaa8dgw7HQChh4sHfZZgo5KW5sfoTrsyRE2Rv-zL29hUMspPmiv4ZYURQp2iQWYUfUg8fVSCyUNUAAuOg2gDwvoDzoELc3yQFfpaNKgr0kcdedqQZ_S0',
-        ends_at: new Date(Date.now() + 45 * 60 * 1000).toISOString(),
-    },
-]

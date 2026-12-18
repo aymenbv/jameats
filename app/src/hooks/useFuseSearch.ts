@@ -1,125 +1,62 @@
 'use client'
 
-import { useState, useEffect, useRef, useCallback } from 'react'
-import Fuse, { type IFuseOptions } from 'fuse.js'
-import { collection, getDocs } from 'firebase/firestore'
-import { db } from '@/lib/firebase/config'
+import { useCallback, useEffect, useState } from 'react'
+import { ApiError, fetchRestaurants, searchCatalog } from '@/lib/api/client'
+import type { MenuItem, Restaurant } from '@/lib/types'
 import { useDebounce } from '@/hooks/useDebounce'
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
+export type SearchProduct = MenuItem & {
+    restaurant_name?: string
+    restaurant_name_ar?: string
+}
+
+export interface SearchCategoryCount {
+    label: string
+    count: number
+}
+
 export interface FuseSearchResults {
     /** Filtered restaurant results */
-    restaurants: any[]
+    restaurants: Restaurant[]
     /** Filtered product/menu-item results */
-    products: any[]
+    products: SearchProduct[]
     /** The debounced query string currently being searched */
     debouncedQuery: string
-    /** True while data is being fetched from Supabase on mount */
+    /** True while live categories are being fetched on mount */
     isBootstrapping: boolean
-    /** True while a search is in progress or data hasn't loaded yet */
+    /** True once bootstrap/search finished (including failures) */
+    isReady: boolean
+    /** True while a search request is in flight */
     isSearching: boolean
-    /** True after at least one non-empty query has been executed with data */
+    /** True after at least one non-empty query has been executed */
     hasSearched: boolean
+    /** Live error message from the API, or null */
+    error: string | null
+    /** Retry the current search and categories load */
+    retry: () => void
     /** Raw query setter — pass this to your <input> onChange */
     setQuery: (q: string) => void
     /** Current raw (un-debounced) query for controlled input */
     query: string
+    /** Persisted recent searches (localStorage) */
+    recentSearches: string[]
+    /** Clear persisted recent searches */
+    clearRecentSearches: () => void
+    /** Real category counts derived from live restaurants */
+    categories: SearchCategoryCount[]
 }
 
-// ---------------------------------------------------------------------------
-// Arabic text normaliser
-// ---------------------------------------------------------------------------
+const RECENT_SEARCHES_KEY = 'jameats-recent-searches'
+const MAX_RECENT_SEARCHES = 8
 
-/**
- * Normalises Arabic text so that common variant characters are treated as
- * identical.  This dramatically improves recall for Arabic fuzzy search.
- *
- * Normalisation steps:
- *  1. Strip diacritics / tashkeel  (الشَّاوَرْمَا → الشاورما)
- *  2. Unify hamza forms            (أ إ آ ٱ → ا)
- *  3. Unify taa marbuta / haa      (ة → ه)
- *  4. Unify alef maqsura / yaa     (ى → ي)
- *  5. Trim + collapse whitespace
- */
-function normaliseArabic(text: string): string {
-    if (!text) return ''
-    return text
-        // Remove Arabic diacritics (fathah, dammah, kasrah, sukun, shadda, etc.)
-        .replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06DC\u06DF-\u06E4\u06E7\u06E8\u06EA-\u06ED]/g, '')
-        // Normalise hamza-carrying alefs → bare alef
-        .replace(/[أإآٱ]/g, 'ا')
-        // Normalise taa marbuta → haa
-        .replace(/ة/g, 'ه')
-        // Normalise alef maqsura → yaa
-        .replace(/ى/g, 'ي')
-        // Collapse whitespace
-        .replace(/\s+/g, ' ')
-        .trim()
-}
-
-// ---------------------------------------------------------------------------
-// Fuse helper – build a Fuse index with a custom "getter" that normalises
-// Arabic text on-the-fly so the fuzzy compare works correctly.
-// ---------------------------------------------------------------------------
-
-function createArabicFuse<T>(
-    items: T[],
-    options: IFuseOptions<T>
-): Fuse<T> {
-    return new Fuse(items, {
-        ...options,
-        // Custom getter: normalise every value Fuse reads from items
-        getFn: (obj: T, path: string | string[]) => {
-            const pathArray = Array.isArray(path) ? path : path.split('.')
-            let value: any = obj
-            for (const key of pathArray) {
-                if (value == null) return ''
-                value = value[key]
-            }
-            if (value == null) return ''
-            if (Array.isArray(value)) {
-                return value.map((v: any) =>
-                    typeof v === 'string' ? normaliseArabic(v) : String(v)
-                )
-            }
-            return typeof value === 'string' ? normaliseArabic(value) : String(value)
-        },
-    })
-}
-
-// ---------------------------------------------------------------------------
-// Fuse option presets
-// ---------------------------------------------------------------------------
-
-const RESTAURANT_FUSE_OPTIONS: IFuseOptions<any> = {
-    keys: [
-        { name: 'name', weight: 2.0 },
-        { name: 'name_ar', weight: 2.0 },
-        { name: 'description', weight: 0.8 },
-        { name: 'address', weight: 0.6 },
-        { name: 'wilaya', weight: 0.6 },
-        { name: 'username', weight: 0.5 },
-    ],
-    threshold: 0.4,
-    ignoreLocation: true,
-    minMatchCharLength: 1, // Allow single Arabic character matches
-}
-
-const PRODUCT_FUSE_OPTIONS: IFuseOptions<any> = {
-    keys: [
-        { name: 'name', weight: 2.0 },
-        { name: 'name_ar', weight: 2.0 },
-        { name: 'description', weight: 1.0 },
-        { name: 'description_ar', weight: 1.0 },
-        { name: 'category', weight: 1.5 },
-        { name: 'restaurants.name', weight: 0.6 },
-    ],
-    threshold: 0.4,
-    ignoreLocation: true,
-    minMatchCharLength: 1,
+function errorMessage(err: unknown, fallback: string): string {
+    if (err instanceof ApiError) return err.message
+    if (err instanceof Error && err.message) return err.message
+    return fallback
 }
 
 // ---------------------------------------------------------------------------
@@ -129,130 +66,173 @@ const PRODUCT_FUSE_OPTIONS: IFuseOptions<any> = {
 export function useFuseSearch(): FuseSearchResults {
     // Raw user input
     const [query, setQuery] = useState('')
-    // Debounce for 300 ms so we're not re-scoring on every keystroke
+    // Debounce for 300 ms so we're not hitting the API on every keystroke
     const debouncedQuery = useDebounce(query.trim(), 300)
 
     // Search results
-    const [restaurants, setRestaurants] = useState<any[]>([])
-    const [products, setProducts] = useState<any[]>([])
+    const [restaurants, setRestaurants] = useState<Restaurant[]>([])
+    const [products, setProducts] = useState<SearchProduct[]>([])
 
-    // Loading states
+    // Loading / error states
     const [isBootstrapping, setIsBootstrapping] = useState(true)
-    const [hasSearched, setHasSearched] = useState(false)
-
-    // Fuse instances (populated once data is loaded)
-    const restaurantFuse = useRef<Fuse<any> | null>(null)
-    const productFuse = useRef<Fuse<any> | null>(null)
-
-    // Track if Fuse indices are ready (using state so useEffect can depend on it)
     const [isReady, setIsReady] = useState(false)
+    const [isSearching, setIsSearching] = useState(false)
+    const [hasSearched, setHasSearched] = useState(false)
+    const [searchError, setSearchError] = useState<string | null>(null)
+    const [categoriesError, setCategoriesError] = useState<string | null>(null)
 
-    // ------------------------------------------------------------------
-    // Core search function (reusable)
-    // ------------------------------------------------------------------
-    const executeSearch = useCallback((searchTerm: string) => {
-        if (!searchTerm || !restaurantFuse.current || !productFuse.current) {
-            return
+    // Recent searches persisted in localStorage
+    const [recentSearches, setRecentSearches] = useState<string[]>([])
+    // Live categories with real counts
+    const [categories, setCategories] = useState<SearchCategoryCount[]>([])
+    const [retryToken, setRetryToken] = useState(0)
+
+    useEffect(() => {
+        try {
+            const raw = window.localStorage.getItem(RECENT_SEARCHES_KEY)
+            if (!raw) return
+            const parsed: unknown = JSON.parse(raw)
+            if (Array.isArray(parsed)) {
+                const cleaned = parsed
+                    .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+                    .slice(0, MAX_RECENT_SEARCHES)
+                setRecentSearches(cleaned)
+            }
+        } catch {
+            // Ignore malformed or unavailable storage
         }
+    }, [])
 
-        const normalisedQuery = normaliseArabic(searchTerm)
+    const addRecentSearch = useCallback((term: string) => {
+        const trimmed = term.trim()
+        if (!trimmed) return
+        setRecentSearches((prev) => {
+            const next = [
+                trimmed,
+                ...prev.filter((item) => item !== trimmed),
+            ].slice(0, MAX_RECENT_SEARCHES)
+            try {
+                window.localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next))
+            } catch {
+                // Ignore storage errors
+            }
+            return next
+        })
+    }, [])
 
-        const rResults = restaurantFuse.current
-            .search(normalisedQuery)
-            .slice(0, 15)
-            .map(r => r.item)
+    const clearRecentSearches = useCallback(() => {
+        setRecentSearches([])
+        try {
+            window.localStorage.removeItem(RECENT_SEARCHES_KEY)
+        } catch {
+            // Ignore storage errors
+        }
+    }, [])
 
-        const pResults = productFuse.current
-            .search(normalisedQuery)
-            .slice(0, 20)
-            .map(r => r.item)
-
-        setRestaurants(rResults)
-        setProducts(pResults)
-        setHasSearched(true)
+    const retry = useCallback(() => {
+        setRetryToken((token) => token + 1)
     }, [])
 
     // ------------------------------------------------------------------
-    // 1.  Fetch all searchable data ONCE on mount
+    // 1. Fetch live restaurants to build real category counts
     // ------------------------------------------------------------------
     useEffect(() => {
+        let cancelled = false
+
         const bootstrap = async () => {
+            setCategoriesError(null)
             try {
-                const restSnapshot = await getDocs(collection(db, 'restaurants'))
-                const prodSnapshot = await getDocs(collection(db, 'menu_items'))
+                const res = await fetchRestaurants()
+                if (cancelled) return
 
-                const restData = restSnapshot.docs.map((doc: any) => ({ id: doc.id, ...doc.data() }))
-                let prodData = prodSnapshot.docs.map((doc: any) => ({ id: doc.id, ...doc.data() }))
-
-                const restMap = new Map<string, any>(restData.map((r: any) => [r.id, r]))
-                prodData = prodData.map((p: any) => {
-                    const r = restMap.get(p.restaurant_id)
-                    return {
-                        ...p,
-                        restaurants: r ? {
-                            name: r.name,
-                            name_ar: r.name_ar,
-                        } : null
-                    }
-                })
-
-                console.log(`[useFuseSearch] Loaded ${restData.length} restaurants, ${prodData.length} products`)
-
-                // Build Fuse indices with Arabic-aware getter
-                restaurantFuse.current = createArabicFuse(restData, RESTAURANT_FUSE_OPTIONS)
-                productFuse.current = createArabicFuse(prodData, PRODUCT_FUSE_OPTIONS)
-
-                // Signal that Fuse is ready (this triggers the search effect)
-                setIsReady(true)
-            } catch (err: any) {
-                console.error('[useFuseSearch] bootstrap error:', err)
-
-                // Add explicit warning for ERR_BLOCKED_BY_CLIENT
-                if (err?.message?.includes('Failed to fetch') || err?.code === 'unavailable') {
-                    console.warn(
-                        '⚠️ تنبيه: تعذر تحميل البيانات. إذا ظهر لك خطأ ERR_BLOCKED_BY_CLIENT، فهذا يعني أن مانع الإعلانات (Ad-blocker) أو دروع متصفح Brave تمنع الاتصال بـ Firebase. يرجى إيقافها وتحديث الصفحة.'
-                    )
+                const counts = new Map<string, number>()
+                for (const restaurant of res.restaurants ?? []) {
+                    const key = restaurant.cuisine?.trim()
+                    if (!key) continue
+                    counts.set(key, (counts.get(key) ?? 0) + 1)
+                }
+                setCategories(
+                    Array.from(counts.entries()).map(([label, count]) => ({ label, count }))
+                )
+            } catch (err) {
+                if (!cancelled) {
+                    setCategoriesError(errorMessage(err, 'تعذر تحميل التصنيفات'))
                 }
             } finally {
-                setIsBootstrapping(false)
+                if (!cancelled) {
+                    setIsReady(true)
+                    setIsBootstrapping(false)
+                }
             }
         }
 
-        bootstrap()
-    }, [])
+        void bootstrap()
+
+        return () => {
+            cancelled = true
+        }
+    }, [retryToken])
 
     // ------------------------------------------------------------------
-    // 2.  Execute search whenever the debounced query changes OR when
-    //     Fuse indices become ready (fixes the race condition)
+    // 2. Execute live search via the Rust API when the debounced query changes
     // ------------------------------------------------------------------
     useEffect(() => {
-        // Empty query → reset
         if (!debouncedQuery) {
             setRestaurants([])
             setProducts([])
             setHasSearched(false)
+            setIsSearching(false)
+            setSearchError(null)
             return
         }
 
-        // Don't search until Fuse indices are built
-        if (!isReady) {
-            return // Will re-run when isReady flips to true
+        let cancelled = false
+        setIsSearching(true)
+        setSearchError(null)
+
+        const runSearch = async () => {
+            try {
+                const res = await searchCatalog(debouncedQuery, 'all')
+                if (cancelled) return
+                setRestaurants(res.restaurants ?? [])
+                setProducts(res.products ?? [])
+                setHasSearched(true)
+                addRecentSearch(debouncedQuery)
+            } catch (err) {
+                if (cancelled) return
+                setRestaurants([])
+                setProducts([])
+                setHasSearched(true)
+                setSearchError(errorMessage(err, 'تعذر إجراء البحث. يرجى المحاولة مجدداً.'))
+            } finally {
+                if (!cancelled) {
+                    setIsSearching(false)
+                    setIsReady(true)
+                }
+            }
         }
 
-        executeSearch(debouncedQuery)
-    }, [debouncedQuery, isReady, executeSearch])
+        void runSearch()
 
-    // Derive a combined "searching" flag for the UI
-    const isSearching = (!!debouncedQuery && !isReady) || (!!debouncedQuery && !hasSearched)
+        return () => {
+            cancelled = true
+        }
+    }, [debouncedQuery, retryToken, addRecentSearch])
 
     return {
         restaurants,
         products,
         debouncedQuery,
         isBootstrapping,
+        isReady,
         isSearching,
         hasSearched,
+        error: searchError ?? categoriesError,
+        retry,
         setQuery,
         query,
+        recentSearches,
+        clearRecentSearches,
+        categories,
     }
 }

@@ -27,16 +27,17 @@ export const useCartStore = create<CartState>()(
 
             addItem: (item, quantity = 1, notes) => {
                 const { items, restaurant } = get()
+                const switchingRestaurant = !!(restaurant && restaurant.id !== item.restaurant_id)
+                // Compute the effective item list BEFORE searching/appending so items
+                // from another restaurant are actually dropped on switch.
+                const currentItems = switchingRestaurant ? [] : items
+                const restaurantPatch = switchingRestaurant ? { restaurant: null } : {}
 
-                // If adding from different restaurant, clear cart first
-                if (restaurant && restaurant.id !== item.restaurant_id) {
-                    set({ items: [], restaurant: null })
-                }
-
-                const existing = items.find(i => i.menu_item_id === item.id)
+                const existing = currentItems.find(i => i.menu_item_id === item.id)
                 if (existing) {
                     set({
-                        items: items.map(i =>
+                        ...restaurantPatch,
+                        items: currentItems.map(i =>
                             i.menu_item_id === item.id
                                 ? { ...i, quantity: i.quantity + quantity }
                                 : i
@@ -44,8 +45,9 @@ export const useCartStore = create<CartState>()(
                     })
                 } else {
                     set({
+                        ...restaurantPatch,
                         items: [
-                            ...items,
+                            ...currentItems,
                             {
                                 menu_item_id: item.id,
                                 name: item.name,
@@ -113,6 +115,32 @@ export const useUserStore = create<UserState>()(
     )
 )
 
+// ============ FAVORITES STORE ============
+interface FavoritesState {
+    favoriteIds: string[]
+    toggleFavorite: (id: string) => void
+    isFavorite: (id: string) => boolean
+}
+
+export const useFavoritesStore = create<FavoritesState>()(
+    persist(
+        (set, get) => ({
+            favoriteIds: [],
+
+            toggleFavorite: (id) => {
+                set((state) => ({
+                    favoriteIds: state.favoriteIds.includes(id)
+                        ? state.favoriteIds.filter((favoriteId) => favoriteId !== id)
+                        : [...state.favoriteIds, id],
+                }))
+            },
+
+            isFavorite: (id) => get().favoriteIds.includes(id),
+        }),
+        { name: 'jameats-favorites' }
+    )
+)
+
 // ============ ORDER TRACKING STORE ============
 interface ActiveOrder {
     order: Order
@@ -128,63 +156,67 @@ interface OrderTrackingState {
     clearActiveOrder: () => void
 }
 
-export const useOrderTrackingStore = create<OrderTrackingState>((set, get) => ({
-    activeOrder: null,
+const ORDER_PROGRESS: Record<OrderStatus, number> = {
+    pending: 0,
+    accepted: 25,
+    cooking: 75,
+    ready: 100,
+    delivered: 100,
+    cancelled: 0,
+}
 
-    setActiveOrder: (order) => {
-        if (!order) {
-            set({ activeOrder: null })
-            return
-        }
+export const useOrderTrackingStore = create<OrderTrackingState>()(
+    persist(
+        (set, get) => ({
+            activeOrder: null,
 
-        // Calculate progress based on status
-        const progressMap: Record<OrderStatus, number> = {
-            pending: 0,
-            accepted: 25,
-            cooking: 75,
-            ready: 100,
-            delivered: 100,
-        }
+            setActiveOrder: (order) => {
+                if (!order) {
+                    set({ activeOrder: null })
+                    return
+                }
 
-        set({
-            activeOrder: {
-                order,
-                progress: progressMap[order.status],
-                estimatedMinutes: order.status === 'ready' ? 0 : 15,
+                set({
+                    activeOrder: {
+                        order,
+                        progress: ORDER_PROGRESS[order.status],
+                        estimatedMinutes:
+                            order.status === 'ready' || order.status === 'delivered' || order.status === 'cancelled'
+                                ? 0
+                                : 15,
+                    },
+                })
             },
-        })
-    },
 
-    updateProgress: (progress) => {
-        const { activeOrder } = get()
-        if (activeOrder) {
-            set({ activeOrder: { ...activeOrder, progress } })
-        }
-    },
+            updateProgress: (progress) => {
+                const { activeOrder } = get()
+                if (activeOrder) {
+                    set({ activeOrder: { ...activeOrder, progress } })
+                }
+            },
 
-    updateStatus: (status) => {
-        const { activeOrder } = get()
-        if (activeOrder) {
-            const progressMap: Record<OrderStatus, number> = {
-                pending: 0,
-                accepted: 25,
-                cooking: 75,
-                ready: 100,
-                delivered: 100,
-            }
-            set({
-                activeOrder: {
-                    ...activeOrder,
-                    order: { ...activeOrder.order, status },
-                    progress: progressMap[status],
-                    estimatedMinutes: status === 'ready' ? 0 : 15,
-                },
-            })
-        }
-    },
+            updateStatus: (status) => {
+                const { activeOrder } = get()
+                if (activeOrder) {
+                    set({
+                        activeOrder: {
+                            ...activeOrder,
+                            order: { ...activeOrder.order, status },
+                            progress: ORDER_PROGRESS[status],
+                            estimatedMinutes:
+                                status === 'ready' || status === 'delivered' || status === 'cancelled'
+                                    ? 0
+                                    : 15,
+                        },
+                    })
+                }
+            },
 
-    clearActiveOrder: () => set({ activeOrder: null }),
-}))
+            clearActiveOrder: () => set({ activeOrder: null }),
+        }),
+        { name: 'jameats-active-order' }
+    )
+)
 
 // ============ THEME STORE ============
 type Theme = 'light' | 'dark'
@@ -206,22 +238,15 @@ export const useThemeStore = create<ThemeState>()(
 
             setTheme: (theme) => {
                 set({ theme })
-                if (typeof document !== 'undefined') {
-                    document.documentElement.classList.toggle('dark', theme === 'dark')
-                }
             },
 
             toggleTheme: () => {
                 const newTheme = get().theme === 'light' ? 'dark' : 'light'
-                get().setTheme(newTheme)
+                set({ theme: newTheme })
             },
 
             setLanguage: (language) => {
                 set({ language })
-                if (typeof document !== 'undefined') {
-                    document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr'
-                    document.documentElement.lang = language
-                }
             },
         }),
         { name: 'jameats-theme' }

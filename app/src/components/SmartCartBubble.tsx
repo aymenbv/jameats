@@ -1,8 +1,9 @@
 'use client'
 
 import { useOrderTrackingStore, useCartStore } from '@/lib/stores'
-import { useState, useRef, useEffect } from 'react'
-import { motion, useAnimation, useMotionValue } from 'framer-motion'
+import { fetchOrderById, subscribeOrderEvents } from '@/lib/api/client'
+import { useState, useRef, useEffect, useCallback } from 'react'
+import { motion, useAnimation, useMotionValue, type PanInfo } from 'framer-motion'
 import gsap from 'gsap'
 import { ChefHat, CheckCircle2, ShoppingBag, X, Clock, MapPin, ReceiptText, Phone } from 'lucide-react'
 import { useRouter } from 'next/navigation'
@@ -12,7 +13,7 @@ interface SmartCartBubbleProps {
 }
 
 export function SmartCartBubble({ className = '' }: SmartCartBubbleProps) {
-    const { activeOrder, clearActiveOrder } = useOrderTrackingStore()
+    const { activeOrder, setActiveOrder, clearActiveOrder } = useOrderTrackingStore()
     const { getItemCount } = useCartStore()
     const itemCount = getItemCount()
     const router = useRouter()
@@ -22,7 +23,8 @@ export function SmartCartBubble({ className = '' }: SmartCartBubbleProps) {
     const [isDragging, setIsDragging] = useState(false)
 
     useEffect(() => {
-        setMounted(true)
+        const timer = window.setTimeout(() => setMounted(true), 0)
+        return () => clearTimeout(timer)
     }, [])
 
     // Framer motion drag state
@@ -34,21 +36,46 @@ export function SmartCartBubble({ className = '' }: SmartCartBubbleProps) {
     const modalRef = useRef<HTMLDivElement>(null)
     const overlayRef = useRef<HTMLDivElement>(null)
     const contentRef = useRef<HTMLDivElement>(null)
+    const dragTimeoutRef = useRef<number | undefined>(undefined)
+
+    // Clear drag release timer on unmount.
+    useEffect(() => {
+        return () => {
+            clearTimeout(dragTimeoutRef.current)
+        }
+    }, [])
+
+    // Subscribe to live order updates while the tracked order is non-terminal.
+    const activeOrderId = activeOrder?.order.id
+    const activeOrderStatus = activeOrder?.order.status
+
+    useEffect(() => {
+        if (!activeOrderId || activeOrderStatus === 'delivered' || activeOrderStatus === 'cancelled') {
+            return
+        }
+
+        return subscribeOrderEvents(
+            { kind: 'order', id: activeOrderId },
+            (ev) => {
+                if (ev.order) setActiveOrder(ev.order)
+            },
+            () => {
+                fetchOrderById(activeOrderId)
+                    .then((r) => setActiveOrder(r.order))
+                    .catch(() => {})
+            }
+        )
+    }, [activeOrderId, activeOrderStatus, setActiveOrder])
 
     // Snap to edge logic
-    const handleDragEnd = (event: any, info: any) => {
-        setTimeout(() => setIsDragging(false), 100) // Delay to prevent click on drag release
+    const handleDragEnd = (_event: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
+        clearTimeout(dragTimeoutRef.current)
+        dragTimeoutRef.current = window.setTimeout(() => setIsDragging(false), 100) // Delay to prevent click on drag release
 
         const screenWidth = typeof window !== 'undefined' ? window.innerWidth : 400
         const bubbleSize = 64 // 16rem = 64px approx
         const snapThreshold = screenWidth / 2
 
-        // Calculate current absolute position
-        const currentX = x.get()
-
-        // Target is either left (-screen width offset roughly) or right (0 offset because it's fixed bottom-right)
-        // By default it starts on the right edge.
-        // Let's calculate simple offsets
         if (info.point.x > snapThreshold) {
             // Snap to right edge
             controls.start({ x: 0, transition: { type: 'spring', stiffness: 300, damping: 20 } })
@@ -84,13 +111,33 @@ export function SmartCartBubble({ className = '' }: SmartCartBubbleProps) {
         return () => ctx.revert()
     }, [isExpanded])
 
-    const closeAnimations = (onComplete: () => void) => {
+    const closeAnimations = useCallback((onComplete: () => void) => {
         const ctx = gsap.context(() => {
             gsap.to(overlayRef.current, { opacity: 0, duration: 0.3, ease: 'power2.inOut' })
             gsap.to(modalRef.current, { y: '100%', scale: 0.95, opacity: 0, duration: 0.4, ease: 'power2.inOut', onComplete })
         })
         return () => ctx.revert()
+    }, [])
+
+    const handleCloseModal = useCallback(() => {
+        closeAnimations(() => setIsExpanded(false))
+    }, [closeAnimations])
+
+    const handleCloseRecord = () => {
+        closeAnimations(() => {
+            setIsExpanded(false)
+            clearActiveOrder()
+        })
     }
+
+    useEffect(() => {
+        if (!isExpanded) return
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') handleCloseModal()
+        }
+        window.addEventListener('keydown', onKeyDown)
+        return () => window.removeEventListener('keydown', onKeyDown)
+    }, [isExpanded, handleCloseModal])
 
     const handleClick = () => {
         if (isDragging) return
@@ -102,17 +149,13 @@ export function SmartCartBubble({ className = '' }: SmartCartBubbleProps) {
         }
     }
 
-    const handleCloseModal = () => {
-        closeAnimations(() => setIsExpanded(false))
-    }
-
     // Avoid rendering on server to prevent Hydration Mismatch for persisted stores
     if (!mounted) return null
 
     // Setup Ring properties if active order
     let progress = 0
-    let radius = 26
-    let circumference = 2 * Math.PI * radius
+    const radius = 26
+    const circumference = 2 * Math.PI * radius
     let strokeDashoffset = circumference
 
     if (activeOrder) {
@@ -122,6 +165,7 @@ export function SmartCartBubble({ className = '' }: SmartCartBubbleProps) {
 
     const getStatusColor = () => {
         if (!activeOrder) return 'var(--text-primary)'
+        if (activeOrder.order.status === 'cancelled') return '#ef4444'
         if (progress <= 25) return '#3b82f6'
         if (progress <= 75) return '#CC5833'
         return '#22c55e'
@@ -135,6 +179,7 @@ export function SmartCartBubble({ className = '' }: SmartCartBubbleProps) {
             case 'cooking': return 'قيد التحضير'
             case 'ready': return 'الطلب جاهز!'
             case 'delivered': return 'تم التسليم'
+            case 'cancelled': return 'تم إلغاء الطلب'
             default: return activeOrder.order.status
         }
     }
@@ -153,9 +198,15 @@ export function SmartCartBubble({ className = '' }: SmartCartBubbleProps) {
                     style={{ x, y }}
                     className={`fixed bottom-[100px] right-5 z-[60] hover-lift touch-none cursor-grab active:cursor-grabbing ${className}`}
                 >
-                    <div
+                    <button
+                        type="button"
                         onClick={handleClick}
-                        className="relative w-16 h-16 rounded-full bg-[var(--surface)] text-[var(--text-primary)] border border-[var(--border)] shadow-[var(--shadow-lg)] shadow-black/20 flex items-center justify-center transition-all duration-300 group"
+                        aria-label={
+                            activeOrder
+                                ? `تتبع الطلب رقم ${activeOrder.order.order_number}`
+                                : `عرض السلة (${itemCount} عنصر)`
+                        }
+                        className="relative w-16 h-16 rounded-full bg-[var(--surface)] text-[var(--text-primary)] border border-[var(--border)] shadow-[var(--shadow-lg)] shadow-black/20 flex items-center justify-center transition-all duration-300 group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]"
                     >
                         {/* Progress Ring (Only if active order) */}
                         {activeOrder && (
@@ -175,36 +226,38 @@ export function SmartCartBubble({ className = '' }: SmartCartBubbleProps) {
                         )}
 
                         {/* Icon */}
-                        <div className="relative z-10 transition-transform duration-300 group-hover:scale-110 pointer-events-none">
+                        <span className="relative z-10 transition-transform duration-300 group-hover:scale-110 pointer-events-none">
                             {activeOrder ? (
-                                activeOrder.order.status === 'ready' ? (
+                                activeOrder.order.status === 'ready' || activeOrder.order.status === 'delivered' ? (
                                     <CheckCircle2 size={24} color={getStatusColor()} />
+                                ) : activeOrder.order.status === 'cancelled' ? (
+                                    <X size={24} color={getStatusColor()} />
                                 ) : (
                                     <ChefHat size={24} color={getStatusColor()} />
                                 )
                             ) : (
                                 <ShoppingBag size={24} className="text-[var(--text-primary)]" />
                             )}
-                        </div>
+                        </span>
 
                         {/* Ping Animation for Ready state */}
                         {activeOrder && activeOrder.order.status === 'ready' && (
-                            <div className="absolute inset-0 rounded-full animate-ping opacity-20 pointer-events-none" style={{ backgroundColor: getStatusColor() }} />
+                            <span className="absolute inset-0 rounded-full animate-ping opacity-20 pointer-events-none" style={{ backgroundColor: getStatusColor() }} />
                         )}
 
                         {/* Badges */}
                         {activeOrder ? (
-                            <div className="absolute -top-1 -left-1 bg-[var(--text-primary)] text-[var(--background)] text-[10px] font-bold px-1.5 py-0.5 rounded-full shadow-md border border-[var(--border)] pointer-events-none">
+                            <span className="absolute -top-1 -left-1 bg-[var(--text-primary)] text-[var(--background)] text-[11px] font-bold px-1.5 py-0.5 rounded-full shadow-md border border-[var(--border)] pointer-events-none">
                                 #{activeOrder.order.order_number}
-                            </div>
+                            </span>
                         ) : (
                             itemCount > 0 && (
-                                <div className="absolute -top-1 -right-1 h-5 w-5 bg-[var(--primary)] text-white text-[10px] font-bold rounded-full flex items-center justify-center shadow-md border border-[var(--surface)] pointer-events-none">
+                                <span className="absolute -top-1 -right-1 h-5 w-5 bg-[var(--primary)] text-white text-[11px] font-bold rounded-full flex items-center justify-center shadow-md border border-[var(--surface)] pointer-events-none">
                                     {itemCount > 9 ? '9+' : itemCount}
-                                </div>
+                                </span>
                             )
                         )}
-                    </div>
+                    </button>
                 </motion.div>
             )}
 
@@ -214,6 +267,9 @@ export function SmartCartBubble({ className = '' }: SmartCartBubbleProps) {
                     ref={overlayRef}
                     className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-md"
                     onClick={handleCloseModal}
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="تتبع الطلب"
                 >
                     <div
                         ref={modalRef}
@@ -222,7 +278,9 @@ export function SmartCartBubble({ className = '' }: SmartCartBubbleProps) {
                     >
                         {/* Close button */}
                         <button
+                            type="button"
                             onClick={handleCloseModal}
+                            aria-label="إغلاق نافذة تتبع الطلب"
                             className="absolute top-6 left-6 p-2 rounded-full bg-[var(--background)] border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors z-20"
                         >
                             <X size={18} />
@@ -232,8 +290,10 @@ export function SmartCartBubble({ className = '' }: SmartCartBubbleProps) {
                             {/* Header */}
                             <div className="text-center mb-8">
                                 <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-[var(--background)] border border-[var(--border)] mb-4 shadow-[var(--shadow-sm)]">
-                                    {activeOrder.order.status === 'ready' ? (
+                                    {activeOrder.order.status === 'ready' || activeOrder.order.status === 'delivered' ? (
                                         <CheckCircle2 size={32} color={getStatusColor()} />
+                                    ) : activeOrder.order.status === 'cancelled' ? (
+                                        <X size={32} color={getStatusColor()} />
                                     ) : (
                                         <ChefHat size={32} color={getStatusColor()} />
                                     )}
@@ -273,7 +333,7 @@ export function SmartCartBubble({ className = '' }: SmartCartBubbleProps) {
                                             <Clock size={16} />
                                         </div>
                                         <div>
-                                            <p className="text-[10px] uppercase font-bold text-[var(--text-muted)] tracking-widest mb-1 mt-1">الوقت المتوقع</p>
+                                            <p className="text-[11px] uppercase font-bold text-[var(--text-muted)] tracking-widest mb-1 mt-1">الوقت المتوقع</p>
                                             <p className="font-bold text-sm font-drama">{activeOrder.estimatedMinutes} دقيقة</p>
                                         </div>
                                     </div>
@@ -283,8 +343,8 @@ export function SmartCartBubble({ className = '' }: SmartCartBubbleProps) {
                                         <MapPin size={16} />
                                     </div>
                                     <div>
-                                        <p className="text-[10px] uppercase font-bold text-[var(--text-muted)] tracking-widest mb-1 mt-1">موقع الاستلام</p>
-                                        <p className="font-bold text-sm font-drama">شاورما ريم</p>
+                                        <p className="text-[11px] uppercase font-bold text-[var(--text-muted)] tracking-widest mb-1 mt-1">موقع الاستلام</p>
+                                        <p className="font-bold text-sm font-drama">{activeOrder.order.restaurant_name || 'المطعم'}</p>
                                     </div>
                                 </div>
                             </div>
@@ -296,33 +356,49 @@ export function SmartCartBubble({ className = '' }: SmartCartBubbleProps) {
                                     <span className="text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">تفاصيل الفاتورة النخبوية</span>
                                 </div>
                                 <div className="space-y-3 mb-4">
-                                    {activeOrder.order.items.map((item: any, idx: number) => (
+                                    {activeOrder.order.items.map((item, idx) => (
                                         <div key={idx} className="flex justify-between items-center text-sm">
                                             <div className="flex items-center gap-3">
-                                                <span className="text-[var(--background)] font-bold text-[10px] bg-[var(--text-primary)] w-6 h-6 flex items-center justify-center rounded-md">
+                                                <span className="text-[var(--background)] font-bold text-[11px] bg-[var(--text-primary)] w-6 h-6 flex items-center justify-center rounded-md">
                                                     {item.quantity}x
                                                 </span>
                                                 <span className="font-bold tracking-wide">{item.name}</span>
                                             </div>
-                                            <span className="text-[11px] font-bold text-[var(--text-muted)] font-drama" dir="ltr">{item.price_da} DZD</span>
+                                            <span className="text-[11px] font-bold text-[var(--text-muted)] font-drama">{item.price_da} دج</span>
                                         </div>
                                     ))}
                                 </div>
                                 <div className="flex justify-between items-center pt-4 border-t border-[var(--border)]">
                                     <span className="font-bold text-xs uppercase tracking-widest">المبلغ الإجمالي</span>
-                                    <span className="text-2xl font-bold font-drama text-[var(--primary)]" dir="ltr">{activeOrder.order.total_da} DZD</span>
+                                    <span className="text-2xl font-bold font-drama text-[var(--primary)]">{activeOrder.order.total_da} دج</span>
                                 </div>
                             </div>
 
                             {/* Actions */}
                             <div className="flex gap-3">
-                                <button className="flex-1 btn-primary text-[11px] tracking-widest py-3.5 uppercase rounded-full font-bold flex items-center justify-center gap-2">
-                                    <Phone size={16} />
-                                    الاتصال بمركز المطعم
-                                </button>
-                                {activeOrder.order.status === 'delivered' && (
+                                {activeOrder.order.restaurant_phone ? (
+                                    <a
+                                        href={`tel:${activeOrder.order.restaurant_phone}`}
+                                        className="flex-1 btn-primary text-[11px] tracking-widest py-3.5 uppercase rounded-full font-bold flex items-center justify-center gap-2"
+                                    >
+                                        <Phone size={16} />
+                                        الاتصال بمركز المطعم
+                                    </a>
+                                ) : (
                                     <button
-                                        onClick={() => { clearActiveOrder(); handleCloseModal() }}
+                                        type="button"
+                                        disabled
+                                        aria-disabled="true"
+                                        className="flex-1 btn-primary text-[11px] tracking-widest py-3.5 uppercase rounded-full font-bold flex items-center justify-center gap-2 opacity-50 cursor-not-allowed"
+                                    >
+                                        <Phone size={16} />
+                                        الاتصال بمركز المطعم
+                                    </button>
+                                )}
+                                {(activeOrder.order.status === 'delivered' || activeOrder.order.status === 'cancelled') && (
+                                    <button
+                                        type="button"
+                                        onClick={handleCloseRecord}
                                         className="flex-1 bg-[var(--surface)] border border-[var(--border)] text-[var(--text-primary)] py-3.5 text-[11px] tracking-widest uppercase rounded-full font-bold flex items-center justify-center shadow-sm"
                                     >
                                         إغلاق السجل

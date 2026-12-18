@@ -1,6 +1,9 @@
-// Export all components for easy imports
-export { SmartCartBubble } from './SmartCartBubble'
-export { FlashDealCard, FlashDealsCarousel, sampleFlashDeals } from './FlashDeals'
-export { RestaurantCard, sampleRestaurants } from './RestaurantCard'
+// Shared component exports
 export { BottomNav } from './BottomNav'
+export { ThemeProvider } from './ThemeProvider'
+export { NoiseOverlay } from './NoiseOverlay'
+export { PublicLayoutWrapper } from './PublicLayoutWrapper'
+export { SmartCartBubble } from './SmartCartBubble'
+export { FlashDealCard, FlashDealsCarousel } from './FlashDeals'
+export { RestaurantCard } from './RestaurantCard'
 export { Header, Greeting, SearchBar, CategoryFilters } from './HomeComponents'

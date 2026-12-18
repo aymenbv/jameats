@@ -17,3 +17,9 @@ package-lock.json
 # Build artifacts
 .next/
 tsconfig.tsbuildinfo
+
+# Local agent / visual editor tooling
+.omp/
+.impeccable/config.local.json
+.impeccable/live/
+app/.impeccable/
