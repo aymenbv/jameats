@@ -172,6 +172,49 @@ export interface AuthProvidersResponse {
     phone_otp: boolean
     dev_otp_enabled: boolean
     google: boolean
+    whatsapp_phone_verify: boolean
+}
+
+export interface WhatsAppPhoneStartResponse {
+    code: string
+    wa_url: string
+    business_phone: string
+    expires_in_sec: number
+}
+
+export interface WhatsAppPhoneStatusResponse {
+    status: 'none' | 'pending' | 'verified' | 'conflict' | 'invalid_phone' | 'expired'
+    phone?: string
+    expires_in_sec?: number
+    user?: User
+    token?: string
+}
+
+export interface MyReferralItem {
+    id: string
+    referred_name: string
+    reward_type: 'commission_free_month' | 'credit_500_da' | string
+    reward_label: string
+    status: 'pending' | 'approved' | 'claimed'
+    reward_claimed_at?: string
+    created_at: string
+}
+
+export interface MyReferralsResponse {
+    referral_code?: string
+    referred_by_name?: string
+    customer_reward_points: number
+    vendor_free_months: number
+    total_invited: number
+    pending_count: number
+    claimed_count: number
+    referrals: MyReferralItem[]
+}
+
+export interface ApplyReferralResponse {
+    user: User
+    referral: MyReferralItem
+    referrer_name: string
 }
 
 const STATIC_RESTAURANT_IDS = new Set([
@@ -224,6 +267,27 @@ export function updateProfile(payload: { name?: string; phone?: string; preferen
     return request<{ user: User }>('/api/auth/me', {
         method: 'PATCH',
         body: JSON.stringify(payload),
+    })
+}
+
+export function startWhatsAppPhoneVerification() {
+    return request<WhatsAppPhoneStartResponse>('/api/auth/phone/whatsapp/start', {
+        method: 'POST',
+    })
+}
+
+export function fetchWhatsAppPhoneStatus() {
+    return request<WhatsAppPhoneStatusResponse>('/api/auth/phone/whatsapp/status')
+}
+
+export function fetchMyReferrals() {
+    return request<MyReferralsResponse>('/api/auth/referrals')
+}
+
+export function applyReferralCode(code: string) {
+    return request<ApplyReferralResponse>('/api/auth/referral/apply', {
+        method: 'POST',
+        body: JSON.stringify({ code }),
     })
 }
 
@@ -304,6 +368,27 @@ export function cancelOrderApi(id: string, reason?: string) {
 
 export function fetchVendorRestaurants() {
     return request<{ restaurants: Restaurant[] }>('/api/vendor/restaurants')
+}
+
+export interface CreateVendorRestaurantPayload {
+    name: string
+    name_ar?: string
+    username?: string
+    description?: string
+    cuisine?: string
+    phone?: string
+    address?: string
+    wilaya?: string
+    working_hours?: string
+    delivery_enabled?: boolean
+    pickup_time?: number
+}
+
+export function createVendorRestaurant(payload: CreateVendorRestaurantPayload) {
+    return request<{ restaurant: Restaurant }>('/api/vendor/restaurants', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+    })
 }
 
 export function fetchVendorOverview(restaurantId?: string) {
@@ -416,7 +501,12 @@ export function updateVendorDelivery(
     })
 }
 
-export function updateVendorSettings(payload: Partial<Restaurant>, restaurantId?: string) {
+export type VendorSettingsUpdatePayload = Omit<Partial<Restaurant>, 'latitude' | 'longitude'> & {
+    latitude?: number | null
+    longitude?: number | null
+}
+
+export function updateVendorSettings(payload: VendorSettingsUpdatePayload, restaurantId?: string) {
     return request<{ restaurant: Restaurant }>(withRestaurantId('/api/vendor/settings', restaurantId), {
         method: 'PATCH',
         body: JSON.stringify(payload),
@@ -500,6 +590,45 @@ export function fetchAdminVendors(status?: string) {
 export function updateAdminVendor(id: string, payload: { is_verified?: boolean; is_active?: boolean; commission_rate?: number; status?: 'active' | 'pending' | 'suspended' }) {
     return request<{ vendor: Restaurant }>(`/api/admin/vendors/${encodeURIComponent(id)}`, {
         method: 'PATCH',
+        body: JSON.stringify(payload),
+    })
+}
+
+export interface CreateAdminVendorPayload {
+    name: string
+    name_ar?: string
+    username?: string
+    description?: string
+    cuisine?: string
+    phone?: string
+    address?: string
+    wilaya?: string
+    working_hours?: string
+    owner_id?: string
+    owner_email?: string
+    owner_phone?: string
+    owner_name?: string
+    commission_rate?: number
+    is_verified?: boolean
+    delivery_enabled?: boolean
+    pickup_time?: number
+}
+
+export interface CreateAdminVendorResponse {
+    vendor: Restaurant
+    owner: {
+        id: string
+        name: string
+        phone?: string | null
+        email?: string | null
+        role: UserRole
+        created: boolean
+    }
+}
+
+export function createAdminVendor(payload: CreateAdminVendorPayload) {
+    return request<CreateAdminVendorResponse>('/api/admin/vendors', {
+        method: 'POST',
         body: JSON.stringify(payload),
     })
 }

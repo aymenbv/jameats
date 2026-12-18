@@ -31,10 +31,15 @@ const ALLOWED_ROLES = ['vendor', 'admin'] as const
 
 const RESTAURANT_STORAGE_KEY = 'jameats_selected_restaurant_id'
 const RESTAURANT_CHANGE_EVENT = 'jameats:vendor-restaurant-change'
+const RESTAURANT_REFRESH_EVENT = 'jameats:vendor-restaurants-refresh'
 
 interface RestaurantChangeDetail {
     restaurantId: string | null
     error: string | null
+}
+
+interface RestaurantRefreshDetail {
+    selectId?: string | null
 }
 
 function persistRestaurantSelection(restaurantId: string): void {
@@ -126,6 +131,18 @@ export default function VendorLayout({ children }: { children: ReactNode }) {
             cancelled = true
         }
     }, [reloadKey])
+
+    useEffect(() => {
+        const handleRefresh = (event: Event) => {
+            const detail = (event as CustomEvent<RestaurantRefreshDetail>).detail
+            if (detail?.selectId) {
+                persistRestaurantSelection(detail.selectId)
+            }
+            setReloadKey((key) => key + 1)
+        }
+        window.addEventListener(RESTAURANT_REFRESH_EVENT, handleRefresh)
+        return () => window.removeEventListener(RESTAURANT_REFRESH_EVENT, handleRefresh)
+    }, [])
 
     const handleRestaurantSelect = (event: ChangeEvent<HTMLSelectElement>) => {
         const nextId = event.target.value

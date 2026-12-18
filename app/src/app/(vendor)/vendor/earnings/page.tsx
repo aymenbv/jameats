@@ -19,16 +19,19 @@ import {
     fetchVendorOverview,
     fetchVendorRestaurants,
     requestVendorPayout,
-    subscribeVendorPro,
 } from '@/lib/api/client'
 import {
     formatArabicDate as formatDate,
     formatDa,
     getVendorStatus,
     PAYOUT_STATUS_META,
-    VENDOR_STATUS_META,
 } from '@/lib/format'
 import type { PayoutRequest, Restaurant, SubscriptionTier } from '@/lib/types'
+import {
+    useSupportPhone,
+    VendorContactActions,
+    VendorModerationBanner,
+} from '@/components/VendorSupport'
 
 type EarningsPeriod = 'week' | 'month' | 'year'
 
@@ -176,28 +179,6 @@ function useVendorRestaurantSelection() {
     return { restaurantId, ready, selectionError }
 }
 
-function ModerationBanner({ restaurant }: { restaurant: Restaurant }) {
-    const status = getVendorStatus(restaurant)
-    if (status === 'active') return null
-    const meta = VENDOR_STATUS_META[status]
-    return (
-        <div
-            role="status"
-            className={`flex items-start gap-3 rounded-2xl border px-4 py-3 text-sm font-semibold ${meta.badgeClass}`}
-        >
-            <AlertTriangle size={18} className="mt-0.5 shrink-0" />
-            <div className="min-w-0">
-                <p className="font-bold">{meta.label}</p>
-                <p className="mt-1 text-xs leading-relaxed">
-                    {status === 'pending'
-                        ? 'منشأتك قيد المراجعة من قبل الإدارة. قد تتطلب بعض العمليات الاعتماد أولاً.'
-                        : 'تم إيقاف المنشأة من قبل الإدارة. لا يمكن تعديل البيانات أو استقبال الطلبات حتى إعادة تفعيلها.'}
-                </p>
-            </div>
-        </div>
-    )
-}
-
 function NoRestaurantState({ error }: { error?: string | null }) {
     return (
         <div className="card mx-auto flex max-w-lg flex-col items-center gap-3 p-8 text-center">
@@ -228,6 +209,7 @@ function NoRestaurantState({ error }: { error?: string | null }) {
 
 export default function EarningsPage() {
     const { restaurantId, ready: selectionReady, selectionError } = useVendorRestaurantSelection()
+    const supportPhone = useSupportPhone()
     const [period, setPeriod] = useState<EarningsPeriod>('month')
     const [data, setData] = useState<VendorEarningsResponse | null>(null)
     const [restaurant, setRestaurant] = useState<Restaurant | null>(null)
@@ -238,7 +220,6 @@ export default function EarningsPage() {
     const [payoutAmount, setPayoutAmount] = useState('')
     const [payoutNotes, setPayoutNotes] = useState('')
     const [payoutBusy, setPayoutBusy] = useState(false)
-    const [subscribeBusy, setSubscribeBusy] = useState(false)
 
     const [actionError, setActionError] = useState<string | null>(null)
     const [notice, setNotice] = useState<string | null>(null)
@@ -389,36 +370,7 @@ export default function EarningsPage() {
         }
     }
 
-    const handleSubscribePro = async () => {
-        setActionError(null)
-        setNotice(null)
-        if (isSuspended) {
-            setActionError('المنشأة موقوفة من قبل الإدارة ولا يمكن تفعيل الاشتراك.')
-            return
-        }
-        setSubscribeBusy(true)
-        try {
-            const { subscription, restaurant: updated } = await subscribeVendorPro(restaurantId)
-            setRestaurant(updated)
-            setData((current) =>
-                current
-                    ? {
-                          ...current,
-                          subscription_tier: updated.subscription_tier ?? 'pro',
-                          commission_rate: updated.commission_rate,
-                      }
-                    : current
-            )
-            setNotice(
-                `تم ${isPro ? 'تمديد' : 'تفعيل'} JamEats Pro بنجاح حتى ${formatDate(subscription.ends_at)}`
-            )
-            setReloadKey((key) => key + 1)
-        } catch (err) {
-            setActionError(getErrorMessage(err, 'تعذر تفعيل الاشتراك'))
-        } finally {
-            setSubscribeBusy(false)
-        }
-    }
+    const proWhatsAppMessage = `السلام عليكم، أرغب في ${isPro ? 'تمديد' : 'تفعيل'} اشتراك JamEats Pro (${proPlanPriceLabel}/شهر) لمطعمي «${restaurant.name}» (@${restaurant.username}).`
 
     return (
         <div className="space-y-6">
@@ -440,7 +392,7 @@ export default function EarningsPage() {
                 </button>
             </header>
 
-            <ModerationBanner restaurant={restaurant} />
+            <VendorModerationBanner restaurant={restaurant} />
 
             <div
                 role="group"
@@ -578,18 +530,13 @@ export default function EarningsPage() {
                             <h2 className="font-bold">JamEats Pro مفعّل</h2>
                         </div>
                         <p className="text-sm text-[var(--text-secondary)] mb-4">
-                            أنت مشترك في خطة Pro بعمولة 0% على الطلبات.
+                            أنت مشترك في خطة Pro بعمولة 0% على الطلبات. لتمديد الاشتراك ({proPlanPriceLabel}/شهر) تواصل معنا عبر واتساب أو الهاتف لتسوية الدفع وتفعيل التمديد.
                         </p>
-                        <button
-                            type="button"
-                            onClick={() => void handleSubscribePro()}
-                            disabled={subscribeBusy || isSuspended}
-                            className="bg-[var(--primary)] text-[var(--on-primary)] px-5 py-2.5 rounded-full font-bold text-xs disabled:opacity-50"
-                        >
-                            {subscribeBusy
-                                ? 'جارٍ تمديد الاشتراك...'
-                                : `تمديد الاشتراك — ${proPlanPriceLabel}/شهر`}
-                        </button>
+                        <VendorContactActions
+                            phone={supportPhone}
+                            whatsappMessage={proWhatsAppMessage}
+                            whatsappLabel="تمديد عبر واتساب"
+                        />
                     </div>
                 ) : (
                     <div className="card p-5 bg-gradient-to-r from-[var(--primary)] to-[var(--primary-dark)] text-[var(--on-primary)] border-none min-w-0">
@@ -597,19 +544,15 @@ export default function EarningsPage() {
                             <Crown size={19} />
                             <h2 className="font-bold">JamEats Pro</h2>
                         </div>
-                        <p className="text-sm mb-4">اشترك الآن واحصل على عمولة 0% على جميع الطلبات.</p>
-                        <button
-                            type="button"
-                            onClick={() => void handleSubscribePro()}
-                            disabled={subscribeBusy || isSuspended}
-                            className="bg-[var(--surface)] text-[var(--text-primary)] px-5 py-2.5 rounded-full font-bold text-xs disabled:opacity-50"
-                        >
-                            {subscribeBusy
-                                ? 'جارٍ تفعيل الاشتراك...'
-                                : proPlanPriceDa !== null
-                                    ? `اشترك بـ ${proPlanPriceLabel}/شهر`
-                                    : 'اشترك في JamEats Pro'}
-                        </button>
+                        <p className="text-sm mb-4">
+                            احصل على عمولة 0% على جميع الطلبات مقابل {proPlanPriceLabel}/شهر. تواصل معنا عبر واتساب أو الهاتف لتسوية الاشتراك وتفعيل الباقة على حسابك.
+                        </p>
+                        <VendorContactActions
+                            phone={supportPhone}
+                            whatsappMessage={proWhatsAppMessage}
+                            whatsappLabel="طلب التفعيل عبر واتساب"
+                            tone="on-primary"
+                        />
                     </div>
                 )}
             </section>

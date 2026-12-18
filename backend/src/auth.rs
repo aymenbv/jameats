@@ -330,6 +330,50 @@ pub fn generate_otp() -> ApiResult<String> {
     Ok(format!("{value:06}"))
 }
 
+const WHATSAPP_CODE_ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+/// Generates an unambiguous 8-character CSPRNG verification code prefixed with `JE-`
+/// (40 bits of entropy) for reverse WhatsApp Cloud API phone verification.
+pub fn generate_whatsapp_verify_code() -> ApiResult<String> {
+    let mut bytes = [0u8; 8];
+    getrandom::getrandom(&mut bytes)
+        .map_err(|e| ApiError::internal(format!("WhatsApp code generation failed: {e}")))?;
+    let mut code = String::with_capacity(11);
+    code.push_str("JE-");
+    for byte in bytes {
+        code.push(WHATSAPP_CODE_ALPHABET[(byte & 0x1F) as usize] as char);
+    }
+    Ok(code)
+}
+
+/// Verifies Meta's `X-Hub-Signature-256` webhook header (`sha256=<hex>`)
+/// using HMAC-SHA256 in constant time.
+pub fn verify_meta_webhook_signature(
+    raw_body: &[u8],
+    signature_header: &str,
+    app_secret: &str,
+) -> bool {
+    let secret = app_secret.trim();
+    if secret.is_empty() {
+        return false;
+    }
+    let Some(hex_sig) = signature_header
+        .trim()
+        .strip_prefix("sha256=")
+        .or_else(|| signature_header.trim().strip_prefix("SHA256="))
+    else {
+        return false;
+    };
+    let Ok(provided_bytes) = hex::decode(hex_sig.trim()) else {
+        return false;
+    };
+    let Ok(mut mac) = HmacSha256::new_from_slice(secret.as_bytes()) else {
+        return false;
+    };
+    mac.update(raw_body);
+    mac.verify_slice(&provided_bytes).is_ok()
+}
+
 /// Hashes an OTP with SHA-256 and returns lowercase hex.
 pub fn hash_otp(code: &str) -> String {
     let digest = Sha256::digest(code.trim().as_bytes());
@@ -716,5 +760,36 @@ mod tests {
         let exp_err = verify_ws_ticket_with_secret(&ticket, TEST_SECRET, now + WS_TICKET_TTL_SECS)
             .expect_err("expired ws ticket must fail");
         assert_eq!(exp_err.status, 401);
+    }
+
+    #[test]
+    fn whatsapp_verify_code_format_and_alphabet() {
+        let code = generate_whatsapp_verify_code().expect("code should generate");
+        assert_eq!(code.len(), 11);
+        assert!(code.starts_with("JE-"));
+        assert!(code[3..]
+            .bytes()
+            .all(|b| WHATSAPP_CODE_ALPHABET.contains(&b)));
+    }
+
+    #[test]
+    fn meta_webhook_signature_verification() {
+        let body = br#"{"object":"whatsapp_business_account","entry":[]}"#;
+        let secret = "meta-app-secret-123";
+        let mut mac = HmacSha256::new_from_slice(secret.as_bytes()).unwrap();
+        mac.update(body);
+        let valid_sig = format!("sha256={}", hex::encode(mac.finalize().into_bytes()));
+
+        assert!(verify_meta_webhook_signature(body, &valid_sig, secret));
+        assert!(verify_meta_webhook_signature(
+            body,
+            &valid_sig.replacen("sha256=", "SHA256=", 1),
+            secret
+        ));
+        assert!(!verify_meta_webhook_signature(body, &valid_sig, "wrong-secret"));
+        assert!(!verify_meta_webhook_signature(b"tampered", &valid_sig, secret));
+        assert!(!verify_meta_webhook_signature(body, "invalid-prefix", secret));
+        assert!(!verify_meta_webhook_signature(body, "sha256=nothex", secret));
+        assert!(!verify_meta_webhook_signature(body, &valid_sig, ""));
     }
 }

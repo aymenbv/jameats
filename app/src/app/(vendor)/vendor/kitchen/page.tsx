@@ -5,9 +5,11 @@ import {
     AlertTriangle,
     CheckCircle2,
     Clock,
+    ExternalLink,
     Flame,
     ListTodo,
     Loader2,
+    MapPin,
     PackageCheck,
     PhoneCall,
     Printer,
@@ -30,9 +32,9 @@ import {
     formatRelativeTime as timeSince,
     getVendorStatus,
     ORDER_STATUS_META,
-    VENDOR_STATUS_META,
 } from '@/lib/format'
 import type { Order, OrderStatus, Restaurant } from '@/lib/types'
+import { VendorModerationBanner } from '@/components/VendorSupport'
 
 type ActiveStatus = 'pending' | 'accepted' | 'cooking' | 'ready'
 
@@ -232,28 +234,6 @@ function formatCountdown(ms: number): string {
         return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
     }
     return `${minutes}:${String(seconds).padStart(2, '0')}`
-}
-
-function ModerationBanner({ restaurant }: { restaurant: Restaurant }) {
-    const status = getVendorStatus(restaurant)
-    if (status === 'active') return null
-    const meta = VENDOR_STATUS_META[status]
-    return (
-        <div
-            role="status"
-            className={`flex items-start gap-3 rounded-2xl border px-4 py-3 text-sm font-semibold ${meta.badgeClass}`}
-        >
-            <AlertTriangle size={18} className="mt-0.5 shrink-0" />
-            <div className="min-w-0">
-                <p className="font-bold">{meta.label}</p>
-                <p className="mt-1 text-xs leading-relaxed">
-                    {status === 'pending'
-                        ? 'منشأتك قيد المراجعة من قبل الإدارة. قد تتطلب بعض العمليات الاعتماد أولاً.'
-                        : 'تم إيقاف المنشأة من قبل الإدارة. لا يمكن تعديل البيانات أو استقبال الطلبات حتى إعادة تفعيلها.'}
-                </p>
-            </div>
-        </div>
-    )
 }
 
 function NoRestaurantState({ error }: { error?: string | null }) {
@@ -620,7 +600,7 @@ export default function KitchenPage() {
                 </div>
             </header>
 
-            <ModerationBanner restaurant={restaurant} />
+            <VendorModerationBanner restaurant={restaurant} />
 
             {panicActive && (
                 <div
@@ -803,6 +783,23 @@ export default function KitchenPage() {
                                             عنوان التوصيل: {order.delivery_location.address}
                                         </p>
                                     )}
+                                    {order.is_delivery &&
+                                        order.delivery_location &&
+                                        Number.isFinite(order.delivery_location.lat) &&
+                                        Number.isFinite(order.delivery_location.lng) &&
+                                        (order.delivery_location.lat !== 0 ||
+                                            order.delivery_location.lng !== 0) && (
+                                            <a
+                                                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${order.delivery_location.lat},${order.delivery_location.lng}`)}`}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--primary)]/30 bg-[var(--primary-soft)] px-3 py-1.5 text-[11px] font-bold text-[var(--primary)] hover:opacity-90 transition-opacity mb-2"
+                                            >
+                                                <MapPin size={13} aria-hidden="true" />
+                                                <span>فتح الموقع على خرائط Google</span>
+                                                <ExternalLink size={12} aria-hidden="true" />
+                                            </a>
+                                        )}
                                     {order.delivery_notes && (
                                         <p className="text-xs text-[var(--warning-text)] mb-2 break-words">
                                             ملاحظات التوصيل: {order.delivery_notes}

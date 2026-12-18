@@ -2,11 +2,11 @@ use crate::auth::{self, AuthClaims};
 use crate::db::{self, forward_order_hub_ws, iso_from_millis_f64 as iso_from_millis, js_i64, query_param};
 use crate::error::{json_ok, ApiError, ApiResult};
 use crate::models::{
-    DeliveryZone, MenuItem, OrderEvent, OrderStatus, PayoutRequest, Restaurant, Subscription,
-    UserRole,
+    DeliveryZone, MenuItem, OrderEvent, OrderStatus, PayoutRequest, Restaurant, UserRole,
 };
 use crate::routes::helpers::{
-    finish, parse_json as parse_json_body, MenuItemRow, OrderRow, RestaurantRow,
+    finish, generate_username_from_name, parse_json as parse_json_body, sanitize_optional_text,
+    validate_explicit_username, validate_restaurant_name, MenuItemRow, OrderRow, RestaurantRow,
 };
 use serde::Deserialize;
 use std::collections::HashSet;
@@ -478,6 +478,209 @@ async fn handle_list_vendor_restaurants(
         .collect::<Vec<_>>();
 
     Ok(json_ok(&json!({ "restaurants": restaurants }), 200, &ctx.data)?)
+}
+
+const MAX_VENDOR_RESTAURANTS: i64 = 5;
+
+#[derive(Debug, Deserialize)]
+struct CreateVendorRestaurantPayload {
+    name: String,
+    #[serde(default)]
+    name_ar: Option<String>,
+    #[serde(default)]
+    username: Option<String>,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
+    cuisine: Option<String>,
+    #[serde(default)]
+    phone: Option<String>,
+    #[serde(default)]
+    address: Option<String>,
+    #[serde(default)]
+    wilaya: Option<String>,
+    #[serde(default)]
+    working_hours: Option<String>,
+    #[serde(default)]
+    delivery_enabled: Option<bool>,
+    #[serde(default)]
+    pickup_time: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+struct VendorQuotaRow {
+    total_active: i64,
+    pending_count: i64,
+}
+
+pub async fn create_restaurant(mut req: Request, ctx: RouteContext<Cors>) -> Result<Response> {
+    let result = handle_create_restaurant(&mut req, &ctx).await;
+    finish(result, &ctx.data)
+}
+
+async fn handle_create_restaurant(
+    req: &mut Request,
+    ctx: &RouteContext<Cors>,
+) -> ApiResult<Response> {
+    let claims = vendor_claims(req, &ctx.env)?;
+    let db = db::get_db(&ctx.env)?;
+    let payload: CreateVendorRestaurantPayload = parse_json_body(req).await?;
+
+    let name = validate_restaurant_name(&payload.name)?;
+    let name_ar = sanitize_optional_text(
+        payload.name_ar.as_deref(),
+        120,
+        "INVALID_NAME_AR",
+        "الاسم بالعربية",
+    )?;
+    let description = sanitize_optional_text(
+        payload.description.as_deref(),
+        500,
+        "INVALID_DESCRIPTION",
+        "الوصف",
+    )?;
+    let cuisine = sanitize_optional_text(
+        payload.cuisine.as_deref(),
+        80,
+        "INVALID_CUISINE",
+        "نوع المطبخ",
+    )?;
+    let phone = sanitize_optional_text(
+        payload.phone.as_deref(),
+        30,
+        "INVALID_PHONE",
+        "رقم الهاتف",
+    )?;
+    let address = sanitize_optional_text(
+        payload.address.as_deref(),
+        240,
+        "INVALID_ADDRESS",
+        "العنوان",
+    )?;
+    let wilaya = sanitize_optional_text(
+        payload.wilaya.as_deref(),
+        80,
+        "INVALID_WILAYA",
+        "الولاية",
+    )?;
+    let working_hours = sanitize_optional_text(
+        payload.working_hours.as_deref(),
+        120,
+        "INVALID_WORKING_HOURS",
+        "ساعات العمل",
+    )?;
+    let pickup_time = payload.pickup_time.unwrap_or(15);
+    if !(1..=240).contains(&pickup_time) {
+        return Err(ApiError::bad_request(
+            "INVALID_PICKUP_TIME",
+            "وقت التحضير المتوقع يجب أن يكون بين 1 و 240 دقيقة",
+        ));
+    }
+
+    if claims.role != UserRole::Admin {
+        let quota = worker::query!(
+            &db,
+            "SELECT \
+               COALESCE(SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END), 0) AS total_active, \
+               COALESCE(SUM(CASE WHEN is_active = 1 AND is_verified = 0 THEN 1 ELSE 0 END), 0) AS pending_count \
+             FROM restaurants WHERE owner_id = ?",
+            &claims.user_id
+        )?
+        .first::<VendorQuotaRow>(None)
+        .await?
+        .unwrap_or(VendorQuotaRow {
+            total_active: 0,
+            pending_count: 0,
+        });
+
+        if quota.pending_count >= 1 {
+            return Err(ApiError::conflict(
+                "PENDING_RESTAURANT_EXISTS",
+                "لديك منشأة بانتظار الاعتماد بالفعل؛ يرجى انتظار مراجعة الإدارة قبل إضافة منشأة أخرى.",
+                None,
+            ));
+        }
+        if quota.total_active >= MAX_VENDOR_RESTAURANTS {
+            return Err(ApiError::conflict(
+                "MAX_RESTAURANTS_REACHED",
+                format!(
+                    "بلغت الحد الأقصى لعدد المنشآت المسموح به لهذا الحساب ({MAX_VENDOR_RESTAURANTS} منشآت)."
+                ),
+                None,
+            ));
+        }
+    }
+
+    let username = match payload.username.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => {
+            let valid = validate_explicit_username(raw)?;
+            let exists = worker::query!(
+                &db,
+                "SELECT id FROM restaurants WHERE username = ? LIMIT 1",
+                &valid
+            )?
+            .first::<String>(Some("id"))
+            .await?;
+            if exists.is_some() {
+                return Err(ApiError::conflict(
+                    "USERNAME_TAKEN",
+                    "اسم المستخدم هذا مستخدم بالفعل من طرف مطعم آخر",
+                    None,
+                ));
+            }
+            valid
+        }
+        None => {
+            let suffix = &Uuid::new_v4().simple().to_string()[..6];
+            generate_username_from_name(&name, suffix)
+        }
+    };
+
+    let default_commission_rate = load_default_commission_rate(&db).await?;
+    let id = Uuid::new_v4().to_string();
+    let now = db::now_iso();
+    let delivery_enabled = db::bool_to_i64(payload.delivery_enabled.unwrap_or(false));
+
+    db.prepare(
+        "INSERT INTO restaurants \
+           (id, owner_id, name, name_ar, username, description, cuisine, image_url, cover_url, \
+            phone, address, wilaya, latitude, longitude, working_hours, \
+            is_active, is_verified, is_open, delivery_enabled, delivery_radius_km, delivery_price_da, \
+            free_delivery_min_da, delivery_zones, panic_mode, panic_until, commission_rate, \
+            subscription_tier, rating, review_count, pickup_time, price_level, created_at, updated_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, NULL, \
+                 ?8, ?9, ?10, NULL, NULL, ?11, \
+                 1, 0, 1, ?12, 5.0, 200, \
+                 NULL, '[]', 0, NULL, ?13, \
+                 'free', 0.0, 0, ?14, 2, ?15, ?16)",
+    )
+    .bind(&[
+        db::js_str(&id),
+        db::js_str(&claims.user_id),
+        db::js_str(&name),
+        db::js_opt_str(name_ar.as_deref()),
+        db::js_str(&username),
+        db::js_opt_str(description.as_deref()),
+        db::js_opt_str(cuisine.as_deref()),
+        db::js_opt_str(phone.as_deref()),
+        db::js_opt_str(address.as_deref()),
+        db::js_opt_str(wilaya.as_deref()),
+        db::js_opt_str(working_hours.as_deref()),
+        js_i64(delivery_enabled),
+        db::js_f64(default_commission_rate),
+        js_i64(pickup_time),
+        db::js_str(&now),
+        db::js_str(&now),
+    ])?
+    .run()
+    .await?;
+
+    let restaurant = load_restaurant_by_id(&db, &id)
+        .await?
+        .ok_or_else(|| ApiError::internal("Restaurant not found after creation"))?;
+    let restaurant = normalize_effective_panic(restaurant, &now);
+
+    Ok(json_ok(&json!({ "restaurant": restaurant }), 201, &ctx.data)?)
 }
 
 // ============================================================
@@ -1216,8 +1419,40 @@ struct UpdateSettingsPayload {
     wilaya: Option<Option<String>>,
     #[serde(default, deserialize_with = "deserialize_double_option")]
     working_hours: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    latitude: Option<Option<f64>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    longitude: Option<Option<f64>>,
     #[serde(default)]
     is_open: Option<bool>,
+}
+
+fn validate_restaurant_coordinates(
+    latitude: Option<Option<f64>>,
+    longitude: Option<Option<f64>>,
+) -> ApiResult<Option<Option<(f64, f64)>>> {
+    match (latitude, longitude) {
+        (None, None) => Ok(None),
+        (Some(None), Some(None)) => Ok(Some(None)),
+        (Some(Some(lat)), Some(Some(lng))) => {
+            if !lat.is_finite()
+                || !lng.is_finite()
+                || !(-90.0..=90.0).contains(&lat)
+                || !(-180.0..=180.0).contains(&lng)
+                || (lat == 0.0 && lng == 0.0)
+            {
+                return Err(ApiError::bad_request(
+                    "INVALID_COORDINATES",
+                    "إحداثيات موقع المطعم غير صالحة",
+                ));
+            }
+            Ok(Some(Some((lat, lng))))
+        }
+        _ => Err(ApiError::bad_request(
+            "INVALID_COORDINATES",
+            "يرجى إدخال خط العرض وخط الطول معاً أو تركهما فارغين",
+        )),
+    }
 }
 
 pub async fn update_settings(mut req: Request, ctx: RouteContext<Cors>) -> Result<Response> {
@@ -1249,6 +1484,20 @@ async fn handle_update_settings(
     push_nullable_string(&mut sets, &mut binds, "address", payload.address);
     push_nullable_string(&mut sets, &mut binds, "wilaya", payload.wilaya);
     push_nullable_string(&mut sets, &mut binds, "working_hours", payload.working_hours);
+    if let Some(coords) = validate_restaurant_coordinates(payload.latitude, payload.longitude)? {
+        sets.push("latitude = ?".to_string());
+        sets.push("longitude = ?".to_string());
+        match coords {
+            Some((lat, lng)) => {
+                binds.push(JsValue::from_f64(lat));
+                binds.push(JsValue::from_f64(lng));
+            }
+            None => {
+                binds.push(JsValue::NULL);
+                binds.push(JsValue::NULL);
+            }
+        }
+    }
     if let Some(is_open) = payload.is_open {
         sets.push("is_open = ?".to_string());
         binds.push(JsValue::from_f64(if is_open { 1.0 } else { 0.0 }));
@@ -1574,80 +1823,14 @@ async fn handle_subscribe_pro(
     req: &mut Request,
     ctx: &RouteContext<Cors>,
 ) -> ApiResult<Response> {
-    let claims = vendor_claims(req, &ctx.env)?;
-    let db = db::get_db(&ctx.env)?;
-    let restaurant = resolve_vendor_restaurant(req, &db, &claims).await?;
-    ensure_restaurant_active(&restaurant)?;
-
-    let price_da = load_pro_plan_price(&db).await?;
-    let now_ms = worker::Date::now().as_millis();
-    let now = db::now_iso();
-
-    let active_ends_at: Option<String> = worker::query!(
-        &db,
-        "SELECT ends_at FROM subscriptions WHERE restaurant_id = ? AND tier = 'pro' AND status = 'active' AND ends_at > ? ORDER BY ends_at DESC LIMIT 1",
-        &restaurant.id,
-        &now
-    )?
-    .first::<String>(Some("ends_at"))
-    .await?;
-
-    let base_ms = active_ends_at
-        .as_deref()
-        .and_then(db::millis_from_iso)
-        .map(|ends_ms| ends_ms.max(now_ms))
-        .unwrap_or(now_ms);
-    let ends_at = db::iso_from_millis(base_ms + 30 * db::MILLIS_PER_DAY);
-    let starts_at = db::iso_from_millis(now_ms);
-    let subscription_id = Uuid::new_v4().to_string();
-
-    let statements = vec![
-        worker::query!(
-            &db,
-            "UPDATE subscriptions SET status = 'expired' WHERE restaurant_id = ? AND status = 'active'",
-            &restaurant.id
-        )?,
-        worker::query!(
-            &db,
-            "INSERT INTO subscriptions (id, restaurant_id, tier, price_da, status, starts_at, ends_at, created_at) VALUES (?, ?, 'pro', ?, 'active', ?, ?, ?)",
-            &subscription_id,
-            &restaurant.id,
-            price_da,
-            &starts_at,
-            &ends_at,
-            &now
-        )?,
-        worker::query!(
-            &db,
-            "UPDATE restaurants SET subscription_tier = 'pro', commission_rate = 0.0, updated_at = ? WHERE id = ?",
-            &now,
-            &restaurant.id
-        )?,
-    ];
-    db.batch(statements).await?;
-
-    let updated = load_restaurant_by_id(&db, &restaurant.id)
-        .await?
-        .ok_or_else(|| ApiError::not_found("Restaurant not found"))?;
-    let updated = normalize_effective_panic(updated, &now);
-
-    let subscription = Subscription {
-        id: subscription_id,
-        restaurant_id: restaurant.id.clone(),
-        restaurant_name: Some(updated.name.clone()),
-        tier: "pro".to_string(),
-        price_da,
-        status: "active".to_string(),
-        starts_at,
-        ends_at,
-        created_at: now,
-    };
-
-    Ok(json_ok(
-        &json!({ "subscription": subscription, "restaurant": updated }),
-        201,
-        &ctx.data,
-    )?)
+    let _claims = vendor_claims(req, &ctx.env)?;
+    Err(ApiError {
+        status: 403,
+        code: "PRO_MANUAL_ACTIVATION_REQUIRED",
+        message: "تفعيل أو تمديد باقة JamEats Pro يتم عبر الإدارة بعد التواصل وتسوية الاشتراك."
+            .to_string(),
+        details: None,
+    })
 }
 
 #[cfg(test)]
@@ -1804,5 +1987,33 @@ mod tests {
         assert_eq!(free.tier, "free");
         assert_eq!(free.commission_rate, 4.0);
         assert!(!free.stale_pro);
+    }
+
+    #[test]
+    fn restaurant_coordinate_validation_handles_valid_clear_and_invalid() {
+        assert_eq!(validate_restaurant_coordinates(None, None).unwrap(), None);
+        assert_eq!(
+            validate_restaurant_coordinates(Some(None), Some(None)).unwrap(),
+            Some(None)
+        );
+        assert_eq!(
+            validate_restaurant_coordinates(Some(Some(32.4909)), Some(Some(3.6735))).unwrap(),
+            Some(Some((32.4909, 3.6735)))
+        );
+
+        let invalid_cases = [
+            (Some(Some(32.49)), None),
+            (None, Some(Some(3.67))),
+            (Some(Some(32.49)), Some(None)),
+            (Some(Some(0.0)), Some(Some(0.0))),
+            (Some(Some(91.0)), Some(Some(3.67))),
+            (Some(Some(32.49)), Some(Some(181.0))),
+            (Some(Some(f64::NAN)), Some(Some(3.67))),
+        ];
+        for (lat, lng) in invalid_cases {
+            let err = validate_restaurant_coordinates(lat, lng).unwrap_err();
+            assert_eq!(err.status, 400);
+            assert_eq!(err.code, "INVALID_COORDINATES");
+        }
     }
 }

@@ -286,3 +286,170 @@ impl OrderRow {
         })
     }
 }
+
+pub(crate) const MAX_RESTAURANT_NAME_CHARS: usize = 120;
+pub(crate) const MAX_USERNAME_CHARS: usize = 60;
+pub(crate) const MIN_USERNAME_CHARS: usize = 3;
+
+pub(crate) fn validate_restaurant_name(raw: &str) -> ApiResult<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(ApiError::bad_request(
+            "INVALID_NAME",
+            "اسم المطعم مطلوب",
+        ));
+    }
+    if trimmed.chars().count() > MAX_RESTAURANT_NAME_CHARS {
+        return Err(ApiError::bad_request(
+            "INVALID_NAME",
+            "اسم المطعم يتجاوز الحد الأقصى المسموح",
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+pub(crate) fn sanitize_optional_text(
+    raw: Option<&str>,
+    max_chars: usize,
+    code: &'static str,
+    label: &str,
+) -> ApiResult<Option<String>> {
+    let Some(value) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    if value.chars().count() > max_chars {
+        return Err(ApiError::bad_request(
+            code,
+            format!("{label} يتجاوز الحد الأقصى المسموح ({max_chars} حرفاً)"),
+        ));
+    }
+    Ok(Some(value.to_string()))
+}
+
+pub(crate) fn validate_explicit_username(raw: &str) -> ApiResult<String> {
+    let trimmed = raw.trim().trim_start_matches('@').to_ascii_lowercase();
+    if trimmed.len() < MIN_USERNAME_CHARS || trimmed.len() > MAX_USERNAME_CHARS {
+        return Err(ApiError::bad_request(
+            "INVALID_USERNAME",
+            "اسم المستخدم يجب أن يكون بين 3 و 60 حرفاً (أحرف إنجليزية وأرقام وشرطة -)",
+        ));
+    }
+    if trimmed.starts_with('-') || trimmed.ends_with('-') || trimmed.contains("--") {
+        return Err(ApiError::bad_request(
+            "INVALID_USERNAME",
+            "اسم المستخدم لا يمكن أن يبدأ أو ينتهي بشرطة أو يحتوي على شرطتين متتاليتين",
+        ));
+    }
+    if !trimmed
+        .chars()
+        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    {
+        return Err(ApiError::bad_request(
+            "INVALID_USERNAME",
+            "اسم المستخدم يجب أن يحتوي على أحرف إنجليزية صغيرة وأرقام وشرطة (-) فقط",
+        ));
+    }
+    Ok(trimmed)
+}
+
+pub(crate) fn generate_username_from_name(name: &str, suffix: &str) -> String {
+    let mut slug = String::new();
+    let mut prev_hyphen = false;
+    for ch in name.chars() {
+        if ch.is_ascii_alphanumeric() {
+            slug.push(ch.to_ascii_lowercase());
+            prev_hyphen = false;
+        } else if !slug.is_empty() && !prev_hyphen {
+            slug.push('-');
+            prev_hyphen = true;
+        }
+    }
+    let slug = slug.trim_matches('-');
+    let clean_suffix: String = suffix
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_lowercase())
+        .take(8)
+        .collect();
+    let base = if slug.is_empty() { "rest" } else { slug };
+    let max_base_len = MAX_USERNAME_CHARS.saturating_sub(clean_suffix.len() + 1);
+    let truncated_base = base
+        .chars()
+        .take(max_base_len)
+        .collect::<String>()
+        .trim_end_matches('-')
+        .to_string();
+    let prefix = if truncated_base.is_empty() {
+        "rest".to_string()
+    } else {
+        truncated_base
+    };
+    if clean_suffix.is_empty() {
+        prefix
+    } else {
+        format!("{prefix}-{clean_suffix}")
+    }
+}
+
+pub(crate) fn validate_email_basic(raw: &str) -> ApiResult<String> {
+    let normalized = raw.trim().to_ascii_lowercase();
+    let mut parts = normalized.split('@');
+    let (Some(local), Some(domain), None) = (parts.next(), parts.next(), parts.next()) else {
+        return Err(ApiError::bad_request(
+            "INVALID_EMAIL",
+            "البريد الإلكتروني غير صالح",
+        ));
+    };
+    if local.is_empty()
+        || domain.is_empty()
+        || !domain.contains('.')
+        || domain.starts_with('.')
+        || domain.ends_with('.')
+        || normalized.chars().any(char::is_whitespace)
+        || normalized.len() > 254
+    {
+        return Err(ApiError::bad_request(
+            "INVALID_EMAIL",
+            "البريد الإلكتروني غير صالح",
+        ));
+    }
+    Ok(normalized)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn explicit_username_validation_accepts_and_rejects_correctly() {
+        assert_eq!(validate_explicit_username("Napoli-Pizza").unwrap(), "napoli-pizza");
+        assert_eq!(validate_explicit_username("@shami-1").unwrap(), "shami-1");
+        assert!(validate_explicit_username("ab").is_err());
+        assert!(validate_explicit_username("-abc").is_err());
+        assert!(validate_explicit_username("abc-").is_err());
+        assert!(validate_explicit_username("a--b").is_err());
+        assert!(validate_explicit_username("مطعم").is_err());
+        assert!(validate_explicit_username("a b c").is_err());
+    }
+
+    #[test]
+    fn generate_username_handles_arabic_and_latin_names() {
+        assert_eq!(generate_username_from_name("الركن الشامي", "a1b2c3"), "rest-a1b2c3");
+        assert_eq!(
+            generate_username_from_name("Burger King Alger!", "9f8e7d"),
+            "burger-king-alger-9f8e7d"
+        );
+    }
+
+    #[test]
+    fn basic_email_validation_works() {
+        assert_eq!(
+            validate_email_basic("  Owner@Example.COM ").unwrap(),
+            "owner@example.com"
+        );
+        assert!(validate_email_basic("not-an-email").is_err());
+        assert!(validate_email_basic("@example.com").is_err());
+        assert!(validate_email_basic("a@localhost").is_err());
+        assert!(validate_email_basic("a b@example.com").is_err());
+    }
+}

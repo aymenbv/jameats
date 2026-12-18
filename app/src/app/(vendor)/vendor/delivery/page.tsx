@@ -19,8 +19,9 @@ import {
     fetchVendorRestaurants,
     updateVendorDelivery,
 } from '@/lib/api/client'
-import { formatDa, getVendorStatus, VENDOR_STATUS_META } from '@/lib/format'
+import { formatDa, getVendorStatus } from '@/lib/format'
 import type { DeliveryZone, Restaurant } from '@/lib/types'
+import { VendorModerationBanner } from '@/components/VendorSupport'
 
 const RESTAURANT_STORAGE_KEY = 'jameats_selected_restaurant_id'
 const RESTAURANT_CHANGE_EVENT = 'jameats:vendor-restaurant-change'
@@ -138,28 +139,6 @@ function useVendorRestaurantSelection() {
     }, [])
 
     return { restaurantId, ready, selectionError }
-}
-
-function ModerationBanner({ restaurant }: { restaurant: Restaurant }) {
-    const status = getVendorStatus(restaurant)
-    if (status === 'active') return null
-    const meta = VENDOR_STATUS_META[status]
-    return (
-        <div
-            role="status"
-            className={`flex items-start gap-3 rounded-2xl border px-4 py-3 text-sm font-semibold ${meta.badgeClass}`}
-        >
-            <AlertTriangle size={18} className="mt-0.5 shrink-0" />
-            <div className="min-w-0">
-                <p className="font-bold">{meta.label}</p>
-                <p className="mt-1 text-xs leading-relaxed">
-                    {status === 'pending'
-                        ? 'منشأتك قيد المراجعة من قبل الإدارة. قد تتطلب بعض العمليات الاعتماد أولاً.'
-                        : 'تم إيقاف المنشأة من قبل الإدارة. لا يمكن تعديل البيانات أو استقبال الطلبات حتى إعادة تفعيلها.'}
-                </p>
-            </div>
-        </div>
-    )
 }
 
 function NoRestaurantState({ error }: { error?: string | null }) {
@@ -534,7 +513,7 @@ export default function DeliverySettingsPage() {
                 </div>
             </header>
 
-            <ModerationBanner restaurant={restaurant} />
+            <VendorModerationBanner restaurant={restaurant} />
 
             {actionError && (
                 <div

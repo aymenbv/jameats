@@ -1,5 +1,5 @@
 use crate::db::{
-    get_db, iso_from_millis, js_f64, js_i64, js_opt_bool_i64 as opt_bool_i64,
+    bool_to_i64, get_db, iso_from_millis, js_f64, js_i64, js_opt_bool_i64 as opt_bool_i64,
     js_opt_f64 as opt_f64, js_opt_i64 as opt_i64, js_opt_str as opt_str, js_str,
     millis_from_iso, months_to_millis, now_iso, query_param,
 };
@@ -7,7 +7,10 @@ use crate::db::{
 use crate::db::MILLIS_PER_DAY;
 use crate::error::{json_ok, ApiError, ApiResult};
 use crate::models::{PlatformSettings, UserRole};
-use crate::routes::helpers::{parse_json, require_admin, respond};
+use crate::routes::helpers::{
+    generate_username_from_name, parse_json, require_admin, respond, sanitize_optional_text,
+    validate_email_basic, validate_explicit_username, validate_restaurant_name,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use worker::{Cors, D1Database, D1PreparedStatement, Request, Response, Result, RouteContext};
@@ -726,6 +729,358 @@ async fn list_vendors_inner(req: &Request, ctx: &RouteContext<Cors>) -> ApiResul
             "suspended": suspended_count,
         },
         "vendors": vendors,
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+struct AdminOwnerRow {
+    id: String,
+    name: String,
+    phone: Option<String>,
+    email: Option<String>,
+    role: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct CreateVendorRequest {
+    name: String,
+    #[serde(default)]
+    name_ar: Option<String>,
+    #[serde(default)]
+    username: Option<String>,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
+    cuisine: Option<String>,
+    #[serde(default)]
+    phone: Option<String>,
+    #[serde(default)]
+    address: Option<String>,
+    #[serde(default)]
+    wilaya: Option<String>,
+    #[serde(default)]
+    working_hours: Option<String>,
+    #[serde(default)]
+    owner_id: Option<String>,
+    #[serde(default)]
+    owner_email: Option<String>,
+    #[serde(default)]
+    owner_phone: Option<String>,
+    #[serde(default)]
+    owner_name: Option<String>,
+    #[serde(default)]
+    commission_rate: Option<f64>,
+    #[serde(default)]
+    is_verified: Option<bool>,
+    #[serde(default)]
+    delivery_enabled: Option<bool>,
+    #[serde(default)]
+    pickup_time: Option<i64>,
+}
+
+pub async fn create_vendor(mut req: Request, ctx: RouteContext<Cors>) -> Result<Response> {
+    if let Err(err) = require_admin(&req, &ctx) {
+        return err.into_response(&ctx.data);
+    }
+    respond(create_vendor_inner(&mut req, &ctx).await, &ctx.data, 201)
+}
+
+async fn resolve_or_create_owner(
+    db: &D1Database,
+    payload: &CreateVendorRequest,
+    fallback_name: &str,
+    now: &str,
+) -> ApiResult<(AdminOwnerRow, bool)> {
+    if let Some(owner_id) = payload
+        .owner_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let existing = db
+            .prepare("SELECT id, name, phone, email, role FROM users WHERE id = ?1 LIMIT 1")
+            .bind(&[js_str(owner_id)])?
+            .first::<AdminOwnerRow>(None)
+            .await?
+            .ok_or_else(|| {
+                ApiError::not_found("المستخدم المحدد كمالك للمطعم غير موجود")
+            })?;
+        let mut owner = existing;
+        if owner.role == "customer" {
+            db.prepare("UPDATE users SET role = 'vendor', updated_at = ?1 WHERE id = ?2")
+                .bind(&[js_str(now), js_str(&owner.id)])?
+                .run()
+                .await?;
+            owner.role = "vendor".to_string();
+        }
+        return Ok((owner, false));
+    }
+
+    let owner_email = match payload
+        .owner_email
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(raw) => Some(validate_email_basic(raw)?),
+        None => None,
+    };
+    let owner_phone = match payload
+        .owner_phone
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(raw) => Some(crate::auth::normalize_dz_phone(raw).ok_or_else(|| {
+            ApiError::bad_request(
+                "INVALID_OWNER_PHONE",
+                "رقم هاتف صاحب المطعم غير صالح (مثال: 0555123456 أو +213555123456)",
+            )
+        })?),
+        None => None,
+    };
+
+    if owner_email.is_none() && owner_phone.is_none() {
+        return Err(ApiError::bad_request(
+            "OWNER_REQUIRED",
+            "يرجى تحديد البريد الإلكتروني أو رقم الهاتف لصاحب المطعم",
+        ));
+    }
+
+    let by_email = match &owner_email {
+        Some(email) => {
+            db.prepare(
+                "SELECT id, name, phone, email, role FROM users WHERE LOWER(email) = LOWER(?1) LIMIT 1",
+            )
+            .bind(&[js_str(email)])?
+            .first::<AdminOwnerRow>(None)
+            .await?
+        }
+        None => None,
+    };
+    let by_phone = match &owner_phone {
+        Some(phone) => {
+            db.prepare("SELECT id, name, phone, email, role FROM users WHERE phone = ?1 LIMIT 1")
+                .bind(&[js_str(phone)])?
+                .first::<AdminOwnerRow>(None)
+                .await?
+        }
+        None => None,
+    };
+
+    if let (Some(e_user), Some(p_user)) = (&by_email, &by_phone) {
+        if e_user.id != p_user.id {
+            return Err(ApiError::conflict(
+                "OWNER_CONFLICT",
+                "البريد الإلكتروني ورقم الهاتف مرتبطان بحسابين مختلفين",
+                None,
+            ));
+        }
+    }
+
+    if let Some(mut existing) = by_email.or(by_phone) {
+        if existing.role == "customer" {
+            db.prepare("UPDATE users SET role = 'vendor', updated_at = ?1 WHERE id = ?2")
+                .bind(&[js_str(now), js_str(&existing.id)])?
+                .run()
+                .await?;
+            existing.role = "vendor".to_string();
+        }
+        return Ok((existing, false));
+    }
+
+    let owner_name = sanitize_optional_text(
+        payload.owner_name.as_deref(),
+        80,
+        "INVALID_OWNER_NAME",
+        "اسم صاحب المطعم",
+    )?
+    .unwrap_or_else(|| fallback_name.chars().take(80).collect());
+
+    let user_id = uuid::Uuid::new_v4().to_string();
+    let suffix = uuid::Uuid::new_v4().simple().to_string();
+    let referral_code = format!("JE{}", suffix[..6].to_uppercase());
+
+    db.prepare(
+        "INSERT INTO users \
+           (id, phone, email, google_sub, name, role, avatar_url, preferences, referral_code, created_at, updated_at) \
+         VALUES (?1, ?2, ?3, NULL, ?4, 'vendor', NULL, '{}', ?5, ?6, ?7)",
+    )
+    .bind(&[
+        js_str(&user_id),
+        opt_str(owner_phone.as_deref()),
+        opt_str(owner_email.as_deref()),
+        js_str(&owner_name),
+        js_str(&referral_code),
+        js_str(now),
+        js_str(now),
+    ])?
+    .run()
+    .await?;
+
+    Ok((
+        AdminOwnerRow {
+            id: user_id,
+            name: owner_name,
+            phone: owner_phone,
+            email: owner_email,
+            role: "vendor".to_string(),
+        },
+        true,
+    ))
+}
+
+async fn create_vendor_inner(req: &mut Request, ctx: &RouteContext<Cors>) -> ApiResult<Value> {
+    let payload: CreateVendorRequest = parse_json(req).await?;
+
+    let name = validate_restaurant_name(&payload.name)?;
+    let name_ar = sanitize_optional_text(
+        payload.name_ar.as_deref(),
+        120,
+        "INVALID_NAME_AR",
+        "الاسم بالعربية",
+    )?;
+    let description = sanitize_optional_text(
+        payload.description.as_deref(),
+        500,
+        "INVALID_DESCRIPTION",
+        "الوصف",
+    )?;
+    let cuisine = sanitize_optional_text(
+        payload.cuisine.as_deref(),
+        80,
+        "INVALID_CUISINE",
+        "نوع المطبخ",
+    )?;
+    let phone = sanitize_optional_text(
+        payload.phone.as_deref(),
+        30,
+        "INVALID_PHONE",
+        "هاتف المطعم",
+    )?;
+    let address = sanitize_optional_text(
+        payload.address.as_deref(),
+        240,
+        "INVALID_ADDRESS",
+        "العنوان",
+    )?;
+    let wilaya = sanitize_optional_text(
+        payload.wilaya.as_deref(),
+        80,
+        "INVALID_WILAYA",
+        "الولاية",
+    )?;
+    let working_hours = sanitize_optional_text(
+        payload.working_hours.as_deref(),
+        120,
+        "INVALID_WORKING_HOURS",
+        "ساعات العمل",
+    )?;
+    let pickup_time = payload.pickup_time.unwrap_or(15);
+    if !(1..=240).contains(&pickup_time) {
+        return Err(ApiError::bad_request(
+            "INVALID_PICKUP_TIME",
+            "وقت التحضير المتوقع يجب أن يكون بين 1 و 240 دقيقة",
+        ));
+    }
+    if let Some(rate) = payload.commission_rate {
+        if !rate.is_finite() || rate < 0.0 || rate > 100.0 {
+            return Err(ApiError::bad_request(
+                "INVALID_COMMISSION_RATE",
+                "commission_rate must be a number between 0 and 100",
+            ));
+        }
+    }
+
+    let db = get_db(&ctx.env)?;
+    let settings = load_settings(&db).await?;
+    let commission_rate = payload
+        .commission_rate
+        .unwrap_or(settings.default_commission_rate);
+    let now = now_iso();
+
+    let username = match payload
+        .username
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(raw) => {
+            let valid = validate_explicit_username(raw)?;
+            let exists = db
+                .prepare("SELECT id FROM restaurants WHERE username = ?1 LIMIT 1")
+                .bind(&[js_str(&valid)])?
+                .first::<String>(Some("id"))
+                .await?;
+            if exists.is_some() {
+                return Err(ApiError::conflict(
+                    "USERNAME_TAKEN",
+                    "اسم المستخدم هذا مستخدم بالفعل من طرف مطعم آخر",
+                    None,
+                ));
+            }
+            valid
+        }
+        None => {
+            let suffix = &uuid::Uuid::new_v4().simple().to_string()[..6];
+            generate_username_from_name(&name, suffix)
+        }
+    };
+
+    let (owner, owner_created) = resolve_or_create_owner(&db, &payload, &name, &now).await?;
+    let id = uuid::Uuid::new_v4().to_string();
+    let is_verified = bool_to_i64(payload.is_verified.unwrap_or(true));
+    let delivery_enabled = bool_to_i64(payload.delivery_enabled.unwrap_or(false));
+
+    db.prepare(
+        "INSERT INTO restaurants \
+           (id, owner_id, name, name_ar, username, description, cuisine, image_url, cover_url, \
+            phone, address, wilaya, latitude, longitude, working_hours, \
+            is_active, is_verified, is_open, delivery_enabled, delivery_radius_km, delivery_price_da, \
+            free_delivery_min_da, delivery_zones, panic_mode, panic_until, commission_rate, \
+            subscription_tier, rating, review_count, pickup_time, price_level, created_at, updated_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, NULL, \
+                 ?8, ?9, ?10, NULL, NULL, ?11, \
+                 1, ?12, 1, ?13, 5.0, 200, \
+                 NULL, '[]', 0, NULL, ?14, \
+                 'free', 0.0, 0, ?15, 2, ?16, ?17)",
+    )
+    .bind(&[
+        js_str(&id),
+        js_str(&owner.id),
+        js_str(&name),
+        opt_str(name_ar.as_deref()),
+        js_str(&username),
+        opt_str(description.as_deref()),
+        opt_str(cuisine.as_deref()),
+        opt_str(phone.as_deref()),
+        opt_str(address.as_deref()),
+        opt_str(wilaya.as_deref()),
+        opt_str(working_hours.as_deref()),
+        js_i64(is_verified),
+        js_i64(delivery_enabled),
+        js_f64(commission_rate),
+        js_i64(pickup_time),
+        js_str(&now),
+        js_str(&now),
+    ])?
+    .run()
+    .await?;
+
+    let created = load_vendor(&db, &id)
+        .await?
+        .ok_or_else(|| ApiError::internal("Restaurant disappeared after creation"))?;
+
+    Ok(json!({
+        "vendor": created.to_json(),
+        "owner": {
+            "id": owner.id,
+            "name": owner.name,
+            "phone": owner.phone,
+            "email": owner.email,
+            "role": owner.role,
+            "created": owner_created,
+        }
     }))
 }
 

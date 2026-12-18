@@ -247,6 +247,25 @@ pub struct Order {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FlashDealItem {
+    pub menu_item_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name_ar: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub original_price_da: Option<i64>,
+    pub deal_price_da: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_quantity: Option<i64>,
+    pub sold_quantity: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remaining_quantity: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FlashDeal {
     pub id: String,
     pub restaurant_id: String,
@@ -258,12 +277,28 @@ pub struct FlashDeal {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     pub discount_percent: i64,
+    #[serde(default = "default_flash_deal_scope")]
+    pub scope: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_quantity: Option<i64>,
+    #[serde(default)]
+    pub sold_quantity: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remaining_quantity: Option<i64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<FlashDealItem>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub image_url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub starts_at: Option<String>,
     pub ends_at: String,
     pub is_active: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+}
+
+fn default_flash_deal_scope() -> String {
+    "all".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

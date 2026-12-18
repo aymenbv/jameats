@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useState, useRef, useEffect } from 'react'
 import type { ClipboardEvent, KeyboardEvent } from 'react'
 import gsap from 'gsap'
-import { AlertCircle, Loader2, Store, UserRound } from 'lucide-react'
+import { AlertCircle, Gift, Loader2, Store, UserRound, X } from 'lucide-react'
 import { ApiError, fetchAuthProviders, fetchMe, getGoogleSignInUrl, sendOtp, setStoredToken, verifyOtp } from '@/lib/api/client'
 import { useUserStore } from '@/lib/stores'
 import type { UserRole } from '@/lib/types'
@@ -14,6 +14,36 @@ type SignupRole = Extract<UserRole, 'customer' | 'vendor'>
 
 const OTP_LENGTH = 6
 const RESEND_COOLDOWN_SECS = 30
+const PENDING_REFERRAL_STORAGE_KEY = 'jameats_pending_referral_code'
+
+function normalizeReferralCode(raw: string | null | undefined): string | null {
+    if (!raw) return null
+    const cleaned = raw.trim().toUpperCase()
+    if (!/^[A-Z0-9_-]{3,32}$/.test(cleaned)) return null
+    return cleaned
+}
+
+function readStoredReferralCode(): string | null {
+    if (typeof window === 'undefined') return null
+    try {
+        return normalizeReferralCode(window.localStorage.getItem(PENDING_REFERRAL_STORAGE_KEY))
+    } catch {
+        return null
+    }
+}
+
+function writeStoredReferralCode(code: string | null): void {
+    if (typeof window === 'undefined') return
+    try {
+        if (code) {
+            window.localStorage.setItem(PENDING_REFERRAL_STORAGE_KEY, code)
+        } else {
+            window.localStorage.removeItem(PENDING_REFERRAL_STORAGE_KEY)
+        }
+    } catch {
+        // Ignore storage errors in private browsing
+    }
+}
 
 const GOOGLE_ERROR_MESSAGES: Record<string, string> = {
     not_configured: 'تسجيل الدخول عبر Google غير مفعّل بعد على السيرفر (يلزم إضافة GOOGLE_CLIENT_ID و GOOGLE_CLIENT_SECRET في Cloudflare).',
@@ -72,6 +102,7 @@ export default function LoginPage() {
     const [isLoading, setIsLoading] = useState(false)
     const [error, setError] = useState<string | null>(null)
     const [resendCooldown, setResendCooldown] = useState(0)
+    const [inviteCode, setInviteCode] = useState<string | null>(null)
 
     const containerRef = useRef<HTMLDivElement>(null)
     const otpRefs = useRef<(HTMLInputElement | null)[]>([])
@@ -97,6 +128,15 @@ export default function LoginPage() {
 
     useEffect(() => {
         const search = new URLSearchParams(window.location.search)
+        const refFromUrl = normalizeReferralCode(search.get('ref'))
+        if (refFromUrl) {
+            writeStoredReferralCode(refFromUrl)
+            setInviteCode(refFromUrl)
+        } else {
+            const storedRef = readStoredReferralCode()
+            if (storedRef) setInviteCode(storedRef)
+        }
+
         const googleErr = search.get('google_error')
         if (googleErr) {
             setError(
@@ -130,13 +170,24 @@ export default function LoginPage() {
             .then((res) => {
                 if (cancelled) return
                 useUserStore.getState().setUser(res.user)
+                const pendingRef = readStoredReferralCode()
+                if (res.user.referred_by || (pendingRef && res.user.referral_code?.toUpperCase() === pendingRef)) {
+                    writeStoredReferralCode(null)
+                }
+                const hasApplicableRef = Boolean(
+                    pendingRef &&
+                    !res.user.referred_by &&
+                    res.user.referral_code?.toUpperCase() !== pendingRef
+                )
                 const destination =
                     safeNext ||
-                    (res.user.role === 'vendor'
-                        ? '/vendor'
-                        : res.user.role === 'admin'
-                            ? '/admin'
-                            : '/')
+                    (hasApplicableRef
+                        ? '/profile'
+                        : res.user.role === 'vendor'
+                            ? '/vendor'
+                            : res.user.role === 'admin'
+                                ? '/admin'
+                                : '/')
                 router.replace(destination)
             })
             .catch((err) => {
@@ -216,13 +267,24 @@ export default function LoginPage() {
 
             const rawNext = new URLSearchParams(window.location.search).get('next')
             const safeNext = sanitizeNextPath(rawNext)
+            const pendingRef = readStoredReferralCode()
+            if (res.user.referred_by || (pendingRef && res.user.referral_code?.toUpperCase() === pendingRef)) {
+                writeStoredReferralCode(null)
+            }
+            const hasApplicableRef = Boolean(
+                pendingRef &&
+                !res.user.referred_by &&
+                res.user.referral_code?.toUpperCase() !== pendingRef
+            )
             const destination =
                 safeNext ||
-                (res.user.role === 'vendor'
-                    ? '/vendor'
-                    : res.user.role === 'admin'
-                        ? '/admin'
-                        : '/')
+                (hasApplicableRef
+                    ? '/profile'
+                    : res.user.role === 'vendor'
+                        ? '/vendor'
+                        : res.user.role === 'admin'
+                            ? '/admin'
+                            : '/')
             router.replace(destination)
         } catch (err) {
             setError(err instanceof ApiError ? err.message : 'رمز التحقق غير صحيح أو منتهي الصلاحية.')
@@ -306,9 +368,38 @@ export default function LoginPage() {
                     تسجيل الدخول إلى JamEats
                 </h1>
 
-                <p className="animate-item text-[var(--text-muted)] text-sm font-medium text-center mb-12 uppercase">
+                <p className="animate-item text-[var(--text-muted)] text-sm font-medium text-center mb-10 uppercase">
                     بوابة التذوق الفاخر
                 </p>
+
+                {inviteCode && (
+                    <div
+                        role="status"
+                        className="animate-item w-full mb-5 card p-3.5 border border-[var(--primary)]/30 bg-[var(--primary-soft)] flex items-start gap-3"
+                    >
+                        <Gift size={18} className="text-[var(--primary)] shrink-0 mt-0.5" aria-hidden="true" />
+                        <div className="min-w-0 flex-1">
+                            <p className="text-xs font-bold text-[var(--text-primary)]">
+                                تمت دعوتك برمز الإحالة{' '}
+                                <span className="font-mono text-[var(--primary)]" dir="ltr">{inviteCode}</span>
+                            </p>
+                            <p className="text-[11px] text-[var(--text-secondary)] mt-0.5 leading-relaxed">
+                                سجّل دخولك الآن لتطبيقه مباشرة من ملفك الشخصي بعد توثيق رقم هاتفك.
+                            </p>
+                        </div>
+                        <button
+                            type="button"
+                            aria-label="إزالة رمز الدعوة"
+                            onClick={() => {
+                                writeStoredReferralCode(null)
+                                setInviteCode(null)
+                            }}
+                            className="shrink-0 p-1 rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        >
+                            <X size={14} aria-hidden="true" />
+                        </button>
+                    </div>
+                )}
 
                 {error && (
                     <div className="animate-item w-full mb-6 card p-4 border border-[var(--error)]/30 bg-[var(--error-soft)] flex items-start gap-3" role="alert">

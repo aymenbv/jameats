@@ -5,11 +5,12 @@ import Link from 'next/link'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import gsap from 'gsap'
-import { ArrowRight, ShoppingBag, Plus, Minus, ReceiptText, Loader2, AlertTriangle, CheckCircle2, XCircle, MapPin } from 'lucide-react'
-import { ApiError, createOrderApi, setStoredToken } from '@/lib/api/client'
+import { ArrowRight, ShoppingBag, Plus, Minus, ReceiptText, Loader2, AlertTriangle, CheckCircle2, XCircle, MapPin, LocateFixed, StickyNote, X } from 'lucide-react'
+import { ApiError, createOrderApi, fetchMe, setStoredToken } from '@/lib/api/client'
 import { effectiveUnitPrice, formatDa } from '@/lib/format'
 import { useCartStore, useOrderTrackingStore, useUserStore } from '@/lib/stores'
 import type { Order } from '@/lib/types'
+import { WhatsAppPhoneVerify } from '@/components/WhatsAppPhoneVerify'
 
 // ---------------------------------------------------------------------------
 // Checkout Types
@@ -17,7 +18,7 @@ import type { Order } from '@/lib/types'
 type CheckoutState = 'idle' | 'confirming' | 'processing' | 'success' | 'error'
 
 interface CheckoutError {
-    type: 'stock' | 'unavailable' | 'restaurant' | 'auth' | 'delivery' | 'maintenance' | 'generic'
+    type: 'stock' | 'unavailable' | 'restaurant' | 'auth' | 'phone' | 'delivery' | 'maintenance' | 'generic'
     message: string
     item_name?: string
     available?: number
@@ -28,6 +29,7 @@ const ERROR_TITLES: Record<CheckoutError['type'], string> = {
     unavailable: 'منتج غير متاح',
     restaurant: 'المطعم غير متاح حالياً',
     auth: 'يجب تسجيل الدخول',
+    phone: 'مطلوب توثيق رقم الهاتف',
     delivery: 'تعذر إتمام التوصيل',
     maintenance: 'المنصة في وضع الصيانة',
     generic: 'خطأ في الطلب',
@@ -39,7 +41,10 @@ export default function CartPage() {
     const updateQuantity = useCartStore((state) => state.updateQuantity)
     const clearCart = useCartStore((state) => state.clearCart)
     const isAuthenticated = useUserStore((state) => state.isAuthenticated)
+    const user = useUserStore((state) => state.user)
+    const setUser = useUserStore((state) => state.setUser)
     const setActiveOrder = useOrderTrackingStore((state) => state.setActiveOrder)
+    const hasVerifiedPhone = Boolean(user?.phone?.trim())
     const router = useRouter()
 
     const containerRef = useRef<HTMLDivElement>(null)
@@ -53,6 +58,10 @@ export default function CartPage() {
     const [createdOrder, setCreatedOrder] = useState<Order | null>(null)
     const [isDelivery, setIsDelivery] = useState(false)
     const [deliveryAddress, setDeliveryAddress] = useState('')
+    const [deliveryNotes, setDeliveryNotes] = useState('')
+    const [gpsCoords, setGpsCoords] = useState<{ lat: number; lng: number } | null>(null)
+    const [gpsLoading, setGpsLoading] = useState(false)
+    const [gpsError, setGpsError] = useState<string | null>(null)
     const [selectedZoneId, setSelectedZoneId] = useState('')
 
     useEffect(() => {
@@ -83,6 +92,21 @@ export default function CartPage() {
             unsubUser()
         }
     }, [])
+
+    useEffect(() => {
+        if (!hydrated || !isAuthenticated || hasVerifiedPhone) return
+        let cancelled = false
+        void fetchMe()
+            .then((res) => {
+                if (!cancelled) setUser(res.user)
+            })
+            .catch(() => {
+                // Keep current session state; checkout handles auth errors explicitly.
+            })
+        return () => {
+            cancelled = true
+        }
+    }, [hydrated, isAuthenticated, hasVerifiedPhone, setUser])
 
     const activeZones = useMemo(
         () => (restaurant?.delivery_zones ?? []).filter((zone) => zone.active),
@@ -162,6 +186,41 @@ export default function CartPage() {
         }
     }
 
+    const handleDetectLocation = () => {
+        if (gpsLoading || checkoutState === 'processing') return
+        if (typeof navigator === 'undefined' || !navigator.geolocation) {
+            setGpsError('المتصفح لا يدعم تحديد الموقع الجغرافي.')
+            return
+        }
+        setGpsLoading(true)
+        setGpsError(null)
+        resetTransientError()
+        navigator.geolocation.getCurrentPosition(
+            (position) => {
+                const lat = Number(position.coords.latitude.toFixed(6))
+                const lng = Number(position.coords.longitude.toFixed(6))
+                if (Number.isFinite(lat) && Number.isFinite(lng) && (lat !== 0 || lng !== 0)) {
+                    setGpsCoords({ lat, lng })
+                    setGpsError(null)
+                } else {
+                    setGpsError('تعذر الحصول على إحداثيات صالحة لموقعك.')
+                }
+                setGpsLoading(false)
+            },
+            (err) => {
+                if (err.code === err.PERMISSION_DENIED) {
+                    setGpsError('تم رفض إذن الموقع. يمكنك متابعة الطلب بكتابة العنوان فقط.')
+                } else if (err.code === err.TIMEOUT) {
+                    setGpsError('انتهت مهلة تحديد الموقع. حاول مجدداً أو اكتفِ بكتابة العنوان.')
+                } else {
+                    setGpsError('تعذر تحديد موقعك حالياً. يمكنك المتابعة بكتابة العنوان.')
+                }
+                setGpsLoading(false)
+            },
+            { enableHighAccuracy: true, timeout: 10_000, maximumAge: 60_000 }
+        )
+    }
+
     const validateCheckout = (): CheckoutError | null => {
         if (items.length === 0) {
             return { type: 'generic', message: 'سلتك فارغة.' }
@@ -169,6 +228,12 @@ export default function CartPage() {
         const restaurantId = restaurant?.id ?? items[0]?.menu_item?.restaurant_id
         if (!restaurantId) {
             return { type: 'generic', message: 'لم يتم تحديد المطعم. يرجى إعادة إضافة العناصر.' }
+        }
+        if (isAuthenticated && !hasVerifiedPhone) {
+            return {
+                type: 'phone',
+                message: 'يجب توثيق رقم هاتفك عبر واتساب قبل تأكيد الطلب.',
+            }
         }
         if (deliverySelected) {
             if (!restaurant?.delivery_enabled) {
@@ -236,6 +301,7 @@ export default function CartPage() {
                     ? `${selectedZone.name} - ${trimmedAddress}`
                     : trimmedAddress
                 : ''
+            const trimmedNotes = deliveryNotes.trim()
 
             const res = await createOrderApi({
                 restaurant_id: restaurantId,
@@ -248,12 +314,13 @@ export default function CartPage() {
                 ...(deliverySelected
                     ? {
                         delivery_location: {
-                            lat: 0,
-                            lng: 0,
+                            lat: gpsCoords?.lat ?? 0,
+                            lng: gpsCoords?.lng ?? 0,
                             address: addressPayload,
                         },
                     }
                     : {}),
+                ...(trimmedNotes ? { delivery_notes: trimmedNotes } : {}),
             })
 
             const order = res.order
@@ -283,9 +350,12 @@ export default function CartPage() {
                 } else if (
                     error.code === 'DELIVERY_UNAVAILABLE' ||
                     error.code === 'INVALID_ADDRESS' ||
+                    error.code === 'INVALID_COORDINATES' ||
                     error.code === 'MIN_ORDER_NOT_MET'
                 ) {
                     type = 'delivery'
+                } else if (error.code === 'PHONE_REQUIRED') {
+                    type = 'phone'
                 } else if (error.code === 'UNAUTHORIZED' || error.status === 401) {
                     type = 'auth'
                 }
@@ -658,8 +728,84 @@ export default function CartPage() {
                                             className="w-full bg-[var(--background)] border border-[var(--border)] rounded-[1rem] px-4 py-3 text-xs font-medium focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary-soft)] outline-none transition-all resize-none"
                                         />
                                     </div>
+
+                                    <div className="space-y-2 rounded-[1rem] border border-[var(--border)] bg-[var(--background)] p-3">
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <button
+                                                type="button"
+                                                onClick={handleDetectLocation}
+                                                disabled={isProcessing || gpsLoading}
+                                                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-[11px] font-bold text-[var(--primary)] hover:border-[var(--primary)] disabled:opacity-50 transition-colors"
+                                            >
+                                                {gpsLoading ? (
+                                                    <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+                                                ) : (
+                                                    <LocateFixed size={13} aria-hidden="true" />
+                                                )}
+                                                {gpsLoading
+                                                    ? 'جاري تحديد موقعك...'
+                                                    : gpsCoords
+                                                        ? 'تحديث موقعي (GPS)'
+                                                        : 'تحديد موقعي الحالي (GPS اختياري)'}
+                                            </button>
+                                            {gpsCoords && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => { setGpsCoords(null); setGpsError(null); resetTransientError() }}
+                                                    disabled={isProcessing}
+                                                    className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--text-muted)] hover:text-[var(--error-text)] disabled:opacity-50"
+                                                >
+                                                    <X size={13} aria-hidden="true" />
+                                                    إزالة الإحداثيات
+                                                </button>
+                                            )}
+                                        </div>
+                                        {gpsCoords ? (
+                                            <p className="text-[11px] font-bold text-[var(--success-text)] flex items-center gap-1.5">
+                                                <CheckCircle2 size={13} className="shrink-0" aria-hidden="true" />
+                                                <span>
+                                                    تم إرفاق موقعك بدقة للموصّل (<span dir="ltr">{gpsCoords.lat}, {gpsCoords.lng}</span>)
+                                                </span>
+                                            </p>
+                                        ) : (
+                                            <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                                                إرفاق موقعك عبر GPS اختياري ويساعد الموصّل على الوصول إليك بسرعة عبر خرائط Google.
+                                            </p>
+                                        )}
+                                        {gpsError && (
+                                            <p role="alert" className="text-[11px] font-bold text-[var(--warning-text)] leading-relaxed">
+                                                {gpsError}
+                                            </p>
+                                        )}
+                                    </div>
                                 </div>
                             )}
+
+                            <div className="space-y-2 pt-1">
+                                <div className="flex items-center justify-between gap-2">
+                                    <label htmlFor="delivery-notes" className="text-[11px] font-bold text-[var(--text-muted)] flex items-center gap-1.5">
+                                        <StickyNote size={13} className="text-[var(--primary)]" aria-hidden="true" />
+                                        {deliverySelected ? 'ملاحظات الطلب والتوصيل (اختياري)' : 'ملاحظات للمطعم (اختياري)'}
+                                    </label>
+                                    <span className="text-[10px] font-bold text-[var(--text-muted)] tabular-nums" dir="ltr">
+                                        {deliveryNotes.length}/300
+                                    </span>
+                                </div>
+                                <textarea
+                                    id="delivery-notes"
+                                    value={deliveryNotes}
+                                    onChange={(e) => { setDeliveryNotes(e.target.value); resetTransientError() }}
+                                    disabled={isProcessing}
+                                    maxLength={300}
+                                    rows={2}
+                                    placeholder={
+                                        deliverySelected
+                                            ? 'مثال: اتصل عند الوصول، الطابق الثاني، بدون بصل...'
+                                            : 'مثال: بدون صلصة حارة، سأصل بعد 15 دقيقة...'
+                                    }
+                                    className="w-full bg-[var(--background)] border border-[var(--border)] rounded-[1rem] px-4 py-3 text-xs font-medium focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary-soft)] outline-none transition-all resize-none"
+                                />
+                            </div>
                         </div>
 
                         <div className="flex justify-between gap-3 text-sm font-medium text-[var(--text-secondary)]">
@@ -701,6 +847,26 @@ export default function CartPage() {
                     >
                         تسجيل الدخول لإتمام الطلب
                     </Link>
+                ) : !hasVerifiedPhone ? (
+                    <div className="space-y-3">
+                        <WhatsAppPhoneVerify
+                            currentPhone={user?.phone}
+                            variant="cart"
+                            onVerified={() => {
+                                if (checkoutError?.type === 'phone') {
+                                    setCheckoutError(null)
+                                    setCheckoutState('idle')
+                                }
+                            }}
+                        />
+                        <button
+                            type="button"
+                            disabled
+                            className="w-full btn-primary py-4 text-sm uppercase disabled:bg-[var(--border)] disabled:text-[var(--text-muted)] disabled:cursor-not-allowed"
+                        >
+                            وثّق رقم هاتفك أولاً لإتمام الطلب
+                        </button>
+                    </div>
                 ) : checkoutState === 'confirming' ? (
                     <div className="card p-5 border-2 border-[var(--primary)]/30 bg-[var(--primary-soft)]">
                         <p className="text-sm font-bold text-center text-[var(--text-primary)] mb-4">هل تريد تأكيد الطلب؟</p>

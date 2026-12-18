@@ -4,6 +4,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
+import type { FormEvent } from 'react'
 import gsap from 'gsap'
 import {
     History,
@@ -12,6 +13,7 @@ import {
     Sun,
     Pencil,
     Check,
+    CheckCircle2,
     X,
     Store,
     Shield,
@@ -19,11 +21,95 @@ import {
     AlertCircle,
     Copy,
     ChevronLeft,
+    Gift,
+    Link2,
+    Users,
 } from 'lucide-react'
-import { ApiError, fetchMe, setStoredToken, updateProfile } from '@/lib/api/client'
+import {
+    ApiError,
+    applyReferralCode,
+    fetchMe,
+    fetchMyReferrals,
+    setStoredToken,
+    updateProfile,
+    type MyReferralsResponse,
+} from '@/lib/api/client'
+import { formatArabicDate, REFERRAL_STATUS_META } from '@/lib/format'
 import { useThemeStore, useUserStore } from '@/lib/stores'
+import { WhatsAppPhoneVerify } from '@/components/WhatsAppPhoneVerify'
 
 const DEFAULT_AVATAR = '/icons/icon-192x192.png'
+const PENDING_REFERRAL_STORAGE_KEY = 'jameats_pending_referral_code'
+
+function readPendingReferralCode(): string {
+    if (typeof window === 'undefined') return ''
+    try {
+        const raw = window.localStorage.getItem(PENDING_REFERRAL_STORAGE_KEY)
+        if (!raw) return ''
+        const cleaned = raw.trim().toUpperCase()
+        return /^[A-Z0-9_-]{3,32}$/.test(cleaned) ? cleaned : ''
+    } catch {
+        return ''
+    }
+}
+
+function clearPendingReferralCode(): void {
+    if (typeof window === 'undefined') return
+    try {
+        window.localStorage.removeItem(PENDING_REFERRAL_STORAGE_KEY)
+    } catch {
+        // Ignore storage errors
+    }
+}
+
+function referralApplyErrorMessage(err: unknown): string {
+    if (err instanceof ApiError) {
+        switch (err.code) {
+            case 'PHONE_REQUIRED':
+                return 'يجب توثيق رقم هاتفك عبر واتساب أعلاه قبل تطبيق رمز الإحالة.'
+            case 'ALREADY_REFERRED':
+                return 'تم تطبيق رمز إحالة على حسابك مسبقاً.'
+            case 'SELF_REFERRAL_NOT_ALLOWED':
+                return 'لا يمكنك استخدام رمز الإحالة الخاص بك.'
+            case 'CIRCULAR_REFERRAL_NOT_ALLOWED':
+                return 'لا يمكن تطبيق إحالة متبادلة مع نفس الحساب.'
+            case 'INVALID_REFERRAL_CODE':
+                return 'صيغة رمز الإحالة غير صالحة (أحرف إنجليزية وأرقام فقط).'
+            case 'NOT_FOUND':
+                return 'رمز الإحالة غير صحيح أو غير موجود.'
+            default:
+                return err.message || 'تعذر تطبيق رمز الإحالة. حاول مجدداً.'
+        }
+    }
+    return err instanceof Error ? err.message : 'تعذر تطبيق رمز الإحالة. حاول مجدداً.'
+}
+
+async function copyTextToClipboard(text: string): Promise<boolean> {
+    try {
+        if (navigator.clipboard && window.isSecureContext) {
+            await navigator.clipboard.writeText(text)
+            return true
+        }
+    } catch {
+        // Fall back to execCommand below
+    }
+    try {
+        const el = document.createElement('textarea')
+        el.value = text
+        el.setAttribute('readonly', '')
+        el.style.position = 'fixed'
+        el.style.top = '0'
+        el.style.opacity = '0'
+        el.style.pointerEvents = 'none'
+        document.body.appendChild(el)
+        el.select()
+        const ok = document.execCommand('copy')
+        document.body.removeChild(el)
+        return ok
+    } catch {
+        return false
+    }
+}
 
 export default function ProfilePage() {
     const router = useRouter()
@@ -34,6 +120,7 @@ export default function ProfilePage() {
     const { theme, toggleTheme } = useThemeStore()
     const containerRef = useRef<HTMLDivElement>(null)
     const copyTimerRef = useRef<number | undefined>(undefined)
+    const copyLinkTimerRef = useRef<number | undefined>(undefined)
 
     const [hydrated, setHydrated] = useState(false)
     const [isLoading, setIsLoading] = useState(true)
@@ -53,7 +140,14 @@ export default function ProfilePage() {
     const [prefsSuccess, setPrefsSuccess] = useState<string | null>(null)
 
     const [copied, setCopied] = useState(false)
+    const [copiedLink, setCopiedLink] = useState(false)
     const [copyError, setCopyError] = useState<string | null>(null)
+
+    const [referralsData, setReferralsData] = useState<MyReferralsResponse | null>(null)
+    const [referralInput, setReferralInput] = useState('')
+    const [applyingReferral, setApplyingReferral] = useState(false)
+    const [referralError, setReferralError] = useState<string | null>(null)
+    const [referralSuccess, setReferralSuccess] = useState<string | null>(null)
 
     useEffect(() => {
         let active = true
@@ -90,9 +184,23 @@ export default function ProfilePage() {
         const load = async () => {
             setIsLoading(true)
             try {
-                const res = await fetchMe()
+                const [meRes, refRes] = await Promise.all([
+                    fetchMe(),
+                    fetchMyReferrals().catch(() => null),
+                ])
                 if (cancelled) return
-                setUser(res.user)
+                setUser(meRes.user)
+                if (refRes) setReferralsData(refRes)
+                if (meRes.user.referred_by) {
+                    clearPendingReferralCode()
+                } else {
+                    const pending = readPendingReferralCode()
+                    if (pending && pending !== meRes.user.referral_code?.toUpperCase()) {
+                        setReferralInput((current) => current || pending)
+                    } else if (pending && pending === meRes.user.referral_code?.toUpperCase()) {
+                        clearPendingReferralCode()
+                    }
+                }
                 setError(null)
             } catch (err) {
                 if (cancelled) return
@@ -136,6 +244,7 @@ export default function ProfilePage() {
     useEffect(() => {
         return () => {
             if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current)
+            if (copyLinkTimerRef.current) window.clearTimeout(copyLinkTimerRef.current)
         }
     }, [])
 
@@ -199,38 +308,67 @@ export default function ProfilePage() {
         const code = user?.referral_code
         if (!code) return
         setCopyError(null)
-        let success = false
-        try {
-            if (navigator.clipboard && window.isSecureContext) {
-                await navigator.clipboard.writeText(code)
-                success = true
-            }
-        } catch {
-            success = false
-        }
-        if (!success) {
-            try {
-                const el = document.createElement('textarea')
-                el.value = code
-                el.setAttribute('readonly', '')
-                el.style.position = 'fixed'
-                el.style.top = '0'
-                el.style.opacity = '0'
-                el.style.pointerEvents = 'none'
-                document.body.appendChild(el)
-                el.select()
-                success = document.execCommand('copy')
-                document.body.removeChild(el)
-            } catch {
-                success = false
-            }
-        }
+        const success = await copyTextToClipboard(code)
         if (success) {
             setCopied(true)
             if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current)
             copyTimerRef.current = window.setTimeout(() => setCopied(false), 2000)
         } else {
             setCopyError('تعذر نسخ رمز الإحالة. حاول مرة أخرى.')
+        }
+    }
+
+    const handleCopyReferralLink = async () => {
+        const code = user?.referral_code
+        if (!code || typeof window === 'undefined') return
+        setCopyError(null)
+        const inviteUrl = `${window.location.origin}/login?ref=${encodeURIComponent(code)}`
+        const success = await copyTextToClipboard(inviteUrl)
+        if (success) {
+            setCopiedLink(true)
+            if (copyLinkTimerRef.current) window.clearTimeout(copyLinkTimerRef.current)
+            copyLinkTimerRef.current = window.setTimeout(() => setCopiedLink(false), 2000)
+        } else {
+            setCopyError('تعذر نسخ رابط الدعوة. حاول مرة أخرى.')
+        }
+    }
+
+    const handleApplyReferral = async (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault()
+        if (applyingReferral) return
+        const cleaned = referralInput.trim().toUpperCase()
+        if (!cleaned) {
+            setReferralError('يرجى إدخال رمز الإحالة أولاً.')
+            setReferralSuccess(null)
+            return
+        }
+        if (!user?.phone?.trim()) {
+            setReferralError('يجب توثيق رقم هاتفك عبر واتساب أعلاه قبل تطبيق رمز الإحالة.')
+            setReferralSuccess(null)
+            return
+        }
+
+        setApplyingReferral(true)
+        setReferralError(null)
+        setReferralSuccess(null)
+        try {
+            const res = await applyReferralCode(cleaned)
+            setUser(res.user)
+            clearPendingReferralCode()
+            setReferralInput('')
+            setReferralSuccess(
+                `تم تطبيق رمز الدعوة بنجاح (${res.referrer_name}). ستُراجع المكافأة من الإدارة.`
+            )
+            const updatedReferrals = await fetchMyReferrals().catch(() => null)
+            if (updatedReferrals) setReferralsData(updatedReferrals)
+        } catch (err) {
+            setReferralError(referralApplyErrorMessage(err))
+            if (err instanceof ApiError && err.code === 'ALREADY_REFERRED') {
+                clearPendingReferralCode()
+                setReloadToken((t) => t + 1)
+            }
+        } finally {
+            setApplyingReferral(false)
         }
     }
 
@@ -310,9 +448,6 @@ export default function ProfilePage() {
                 {user?.email && (
                     <p className="text-[var(--text-secondary)] text-xs font-medium mt-1 relative z-10 break-all" dir="ltr">{user.email}</p>
                 )}
-                <p className="text-[11px] text-[var(--text-muted)] mt-2 relative z-10 max-w-xs mx-auto leading-relaxed">
-                    تغيير رقم الهاتف يتطلب التحقق عبر رمز OTP.
-                </p>
 
                 {!isEditing ? (
                     <button
@@ -384,6 +519,11 @@ export default function ProfilePage() {
                 </div>
             )}
 
+            {/* Phone Verification (WhatsApp Cloud API) */}
+            <div className="px-6 mb-6 animate-item">
+                <WhatsAppPhoneVerify currentPhone={user?.phone} variant="profile" />
+            </div>
+
             {/* Stats */}
             <div className="px-6 mb-6 animate-item">
                 <div className="grid grid-cols-2 gap-4">
@@ -398,36 +538,178 @@ export default function ProfilePage() {
                 </div>
             </div>
 
-            {/* Referral Code */}
-            <div className="px-6 mb-6 animate-item">
-                <div className="card p-5 border border-[var(--border)] flex flex-col gap-3">
-                    <div className="flex items-center justify-between gap-3">
+            {/* Referral Code & Invited Users */}
+            <div className="px-6 mb-6 animate-item space-y-4">
+                <div className="card p-5 border border-[var(--border)] flex flex-col gap-4">
+                    <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                            <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">رمز الإحالة</p>
-                            <p className="text-[11px] font-medium text-[var(--text-secondary)] mt-0.5">شارك الرمز مع أصدقائك</p>
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
+                                <Gift size={13} className="text-[var(--primary)]" aria-hidden="true" />
+                                برنامج الإحالة والدعوات
+                            </p>
+                            <p className="text-[11px] font-medium text-[var(--text-secondary)] mt-1 leading-relaxed">
+                                {user?.role === 'vendor'
+                                    ? `ادعُ أصحاب المطاعم برمزك لتحصل على ${referralsData?.vendor_free_months ?? 1} شهر عمولة 0% (Pro)، أو ادعُ زبائنك لتحصل على ${(referralsData?.customer_reward_points ?? 500).toLocaleString('ar-DZ')} نقطة ولاء بعد الاعتماد.`
+                                    : `شارك رمزك أو رابط الدعوة مع أصدقائك لتحصل على ${(referralsData?.customer_reward_points ?? 500).toLocaleString('ar-DZ')} نقطة ولاء عن كل دعوة معتمدة.`}
+                            </p>
                         </div>
-                        {referralCode && (
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3 bg-[var(--background)] border border-[var(--border)] rounded-[1rem] px-4 py-3">
+                        <span className="font-mono font-bold text-base text-[var(--text-primary)] tracking-wider break-all" dir="ltr">
+                            {referralCode || 'غير متوفر'}
+                        </span>
+                        <span role="status" aria-live="polite" className="sr-only">
+                            {copied ? 'تم نسخ رمز الإحالة' : copiedLink ? 'تم نسخ رابط الدعوة' : ''}
+                        </span>
+                    </div>
+
+                    {referralCode && (
+                        <div className="flex flex-wrap items-center gap-2">
                             <button
                                 type="button"
                                 onClick={() => void handleCopyReferral()}
                                 aria-label="نسخ رمز الإحالة"
-                                className="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-full bg-[var(--surface)] border border-[var(--border)] text-[11px] font-bold text-[var(--primary)] hover:border-[var(--primary)] transition-colors"
+                                className="flex-1 min-w-[8rem] inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-full bg-[var(--surface)] border border-[var(--border)] text-[11px] font-bold text-[var(--primary)] hover:border-[var(--primary)] transition-colors"
                             >
                                 {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-                                {copied ? 'تم النسخ' : 'نسخ'}
+                                {copied ? 'تم نسخ الرمز' : 'نسخ الرمز'}
                             </button>
-                        )}
-                    </div>
-                    <div className="flex items-center justify-between gap-3 bg-[var(--background)] border border-[var(--border)] rounded-[1rem] px-4 py-3">
-                        <span className="font-bold text-base text-[var(--text-primary)] tracking-wider break-all" dir="ltr">
-                            {referralCode || 'غير متوفر'}
-                        </span>
-                        <span role="status" aria-live="polite" className="sr-only">
-                            {copied ? 'تم نسخ رمز الإحالة' : ''}
-                        </span>
-                    </div>
+                            <button
+                                type="button"
+                                onClick={() => void handleCopyReferralLink()}
+                                aria-label="نسخ رابط الدعوة"
+                                className="flex-1 min-w-[9rem] inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-full bg-[var(--primary)] text-[var(--on-primary)] text-[11px] font-bold hover:bg-[var(--primary-dark)] transition-colors"
+                            >
+                                {copiedLink ? <Check size={14} aria-hidden="true" /> : <Link2 size={14} aria-hidden="true" />}
+                                {copiedLink ? 'تم نسخ الرابط' : 'نسخ رابط الدعوة'}
+                            </button>
+                        </div>
+                    )}
+
                     {copyError && (
                         <p role="alert" className="text-[11px] font-bold text-[var(--error-text)]">{copyError}</p>
+                    )}
+
+                    {/* Apply referral code */}
+                    <div className="pt-3 border-t border-[var(--border-light)] space-y-2.5">
+                        {user?.referred_by ? (
+                            <div
+                                role="status"
+                                className="flex items-center gap-2 rounded-2xl border border-[var(--success)]/30 bg-[var(--success)]/10 px-3.5 py-2.5 text-xs font-bold text-[var(--success-text)]"
+                            >
+                                <CheckCircle2 size={15} className="shrink-0" aria-hidden="true" />
+                                <span className="min-w-0 break-words">
+                                    تم تطبيق رمز الدعوة على حسابك
+                                    {referralsData?.referred_by_name
+                                        ? ` (بدعوة من ${referralsData.referred_by_name})`
+                                        : ''}
+                                    .
+                                </span>
+                            </div>
+                        ) : (
+                            <form onSubmit={(e) => void handleApplyReferral(e)} className="space-y-2">
+                                <label
+                                    htmlFor="apply-referral-code"
+                                    className="block text-[11px] font-bold text-[var(--text-secondary)]"
+                                >
+                                    هل لديك رمز دعوة من صديق؟
+                                </label>
+                                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                                    <input
+                                        id="apply-referral-code"
+                                        type="text"
+                                        dir="ltr"
+                                        maxLength={32}
+                                        value={referralInput}
+                                        onChange={(e) => {
+                                            setReferralInput(e.target.value.toUpperCase())
+                                            setReferralError(null)
+                                            setReferralSuccess(null)
+                                        }}
+                                        placeholder="مثال: JE12AB34"
+                                        disabled={applyingReferral}
+                                        className="flex-1 min-w-[10rem] bg-[var(--background)] border border-[var(--border)] rounded-[1rem] px-3.5 py-2.5 text-xs font-mono font-bold tracking-wider uppercase focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary-soft)] outline-none transition-all"
+                                    />
+                                    <button
+                                        type="submit"
+                                        disabled={applyingReferral || !referralInput.trim() || !user?.phone?.trim()}
+                                        className="shrink-0 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-[var(--text-primary)] text-[var(--background)] text-xs font-bold hover:opacity-90 transition-opacity disabled:bg-[var(--border)] disabled:text-[var(--text-muted)] disabled:cursor-not-allowed"
+                                    >
+                                        {applyingReferral ? (
+                                            <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                                        ) : (
+                                            <Check size={14} aria-hidden="true" />
+                                        )}
+                                        تطبيق الرمز
+                                    </button>
+                                </div>
+                                {!user?.phone?.trim() && (
+                                    <p className="text-[11px] font-medium text-[var(--warning-text)] leading-relaxed">
+                                        وثّق رقم هاتفك عبر واتساب أعلاه أولاً لتفعيل تطبيق رمز الدعوة.
+                                    </p>
+                                )}
+                                {referralError && (
+                                    <p role="alert" className="text-[11px] font-bold text-[var(--error-text)]">
+                                        {referralError}
+                                    </p>
+                                )}
+                                {referralSuccess && (
+                                    <p role="status" className="text-[11px] font-bold text-[var(--success-text)]">
+                                        {referralSuccess}
+                                    </p>
+                                )}
+                            </form>
+                        )}
+                    </div>
+
+                    {/* Invited referrals history */}
+                    {referralsData && (
+                        <div className="pt-3 border-t border-[var(--border-light)] space-y-3">
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                                    <Users size={14} className="text-[var(--primary)]" aria-hidden="true" />
+                                    المدعوون عبر رمزك
+                                </span>
+                                <span className="text-[11px] font-bold text-[var(--text-muted)] tabular-nums">
+                                    {referralsData.total_invited.toLocaleString('ar-DZ')} إجمالي •{' '}
+                                    {referralsData.pending_count.toLocaleString('ar-DZ')} معلّقة •{' '}
+                                    {referralsData.claimed_count.toLocaleString('ar-DZ')} مصروفة
+                                </span>
+                            </div>
+
+                            {referralsData.referrals.length === 0 ? (
+                                <p className="text-[11px] text-[var(--text-muted)] text-center py-2">
+                                    لم يقم أحد باستخدام رمز دعوتك بعد.
+                                </p>
+                            ) : (
+                                <ul className="space-y-2">
+                                    {referralsData.referrals.map((item) => {
+                                        const meta = REFERRAL_STATUS_META[item.status] ?? REFERRAL_STATUS_META.pending
+                                        return (
+                                            <li
+                                                key={item.id}
+                                                className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3.5 py-2.5"
+                                            >
+                                                <div className="min-w-0">
+                                                    <p className="text-xs font-bold text-[var(--text-primary)] truncate">
+                                                        {item.referred_name}
+                                                    </p>
+                                                    <p className="text-[10px] text-[var(--text-secondary)] mt-0.5">
+                                                        {item.reward_label} • {formatArabicDate(item.created_at)}
+                                                    </p>
+                                                </div>
+                                                <span
+                                                    className={`shrink-0 px-2.5 py-1 rounded-full text-[10px] font-bold border ${meta.badgeClass}`}
+                                                >
+                                                    {meta.label}
+                                                </span>
+                                            </li>
+                                        )
+                                    })}
+                                </ul>
+                            )}
+                        </div>
                     )}
                 </div>
             </div>

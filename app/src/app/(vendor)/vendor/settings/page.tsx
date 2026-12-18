@@ -6,11 +6,15 @@ import type { FormEvent } from 'react'
 import {
     AlertTriangle,
     CheckCircle2,
+    ExternalLink,
     Loader2,
+    LocateFixed,
+    MapPin,
     RefreshCw,
     Save,
     Store,
     Trash2,
+    X,
 } from 'lucide-react'
 import {
     ApiError,
@@ -21,6 +25,7 @@ import {
 } from '@/lib/api/client'
 import { getVendorStatus, VENDOR_STATUS_META } from '@/lib/format'
 import type { Restaurant } from '@/lib/types'
+import { VendorModerationBanner } from '@/components/VendorSupport'
 
 const RESTAURANT_STORAGE_KEY = 'jameats_selected_restaurant_id'
 const RESTAURANT_CHANGE_EVENT = 'jameats:vendor-restaurant-change'
@@ -134,28 +139,6 @@ function useVendorRestaurantSelection() {
     return { restaurantId, ready, selectionError }
 }
 
-function ModerationBanner({ restaurant }: { restaurant: Restaurant }) {
-    const status = getVendorStatus(restaurant)
-    if (status === 'active') return null
-    const meta = VENDOR_STATUS_META[status]
-    return (
-        <div
-            role="status"
-            className={`flex items-start gap-3 rounded-2xl border px-4 py-3 text-sm font-semibold ${meta.badgeClass}`}
-        >
-            <AlertTriangle size={18} className="mt-0.5 shrink-0" />
-            <div className="min-w-0">
-                <p className="font-bold">{meta.label}</p>
-                <p className="mt-1 text-xs leading-relaxed">
-                    {status === 'pending'
-                        ? 'منشأتك قيد المراجعة من قبل الإدارة. قد تتطلب بعض العمليات الاعتماد أولاً.'
-                        : 'تم إيقاف المنشأة من قبل الإدارة. لا يمكن تعديل البيانات أو استقبال الطلبات حتى إعادة تفعيلها.'}
-                </p>
-            </div>
-        </div>
-    )
-}
-
 function NoRestaurantState({ error }: { error?: string | null }) {
     return (
         <div className="card mx-auto flex max-w-lg flex-col items-center gap-3 p-8 text-center">
@@ -194,6 +177,10 @@ export default function VendorSettingsPage() {
     const [address, setAddress] = useState('')
     const [wilaya, setWilaya] = useState('')
     const [workingHours, setWorkingHours] = useState('')
+    const [latitude, setLatitude] = useState('')
+    const [longitude, setLongitude] = useState('')
+    const [locating, setLocating] = useState(false)
+    const [locationError, setLocationError] = useState<string | null>(null)
     const [isOpen, setIsOpen] = useState(true)
 
     const [loading, setLoading] = useState(true)
@@ -219,6 +206,9 @@ export default function VendorSettingsPage() {
         setAddress('')
         setWilaya('')
         setWorkingHours('')
+        setLatitude('')
+        setLongitude('')
+        setLocationError(null)
         setIsOpen(true)
         setError(null)
         setActionError(null)
@@ -247,6 +237,17 @@ export default function VendorSettingsPage() {
                 setAddress(loaded.address ?? '')
                 setWilaya(loaded.wilaya ?? '')
                 setWorkingHours(loaded.working_hours ?? '')
+                setLatitude(
+                    typeof loaded.latitude === 'number' && Number.isFinite(loaded.latitude)
+                        ? String(loaded.latitude)
+                        : ''
+                )
+                setLongitude(
+                    typeof loaded.longitude === 'number' && Number.isFinite(loaded.longitude)
+                        ? String(loaded.longitude)
+                        : ''
+                )
+                setLocationError(null)
                 setIsOpen(loaded.is_open !== false)
                 setError(null)
             })
@@ -329,6 +330,49 @@ export default function VendorSettingsPage() {
     const isSuspended = vendorStatus === 'suspended' || !restaurant.is_active
     const controlsDisabled = isSuspended || saving || softDeleted
 
+    const parsedLat = latitude.trim() === '' ? null : Number(latitude.trim())
+    const parsedLng = longitude.trim() === '' ? null : Number(longitude.trim())
+    const hasValidPreviewCoords =
+        parsedLat !== null &&
+        parsedLng !== null &&
+        Number.isFinite(parsedLat) &&
+        Number.isFinite(parsedLng) &&
+        parsedLat >= -90 &&
+        parsedLat <= 90 &&
+        parsedLng >= -180 &&
+        parsedLng <= 180 &&
+        (parsedLat !== 0 || parsedLng !== 0)
+
+    const handleDetectRestaurantLocation = () => {
+        if (controlsDisabled || locating) return
+        if (typeof navigator === 'undefined' || !navigator.geolocation) {
+            setLocationError('المتصفح لا يدعم تحديد الموقع الجغرافي.')
+            return
+        }
+        setLocating(true)
+        setLocationError(null)
+        setNotice(null)
+        navigator.geolocation.getCurrentPosition(
+            (position) => {
+                setLatitude(position.coords.latitude.toFixed(6))
+                setLongitude(position.coords.longitude.toFixed(6))
+                setLocationError(null)
+                setLocating(false)
+            },
+            (err) => {
+                if (err.code === err.PERMISSION_DENIED) {
+                    setLocationError('تم رفض إذن الموقع. يمكنك إدخال الإحداثيات يدوياً من خرائط Google.')
+                } else if (err.code === err.TIMEOUT) {
+                    setLocationError('انتهت مهلة تحديد الموقع. حاول مجدداً أو أدخل الإحداثيات يدوياً.')
+                } else {
+                    setLocationError('تعذر تحديد الموقع حالياً. يمكنك إدخال الإحداثيات يدوياً.')
+                }
+                setLocating(false)
+            },
+            { enableHighAccuracy: true, timeout: 10_000, maximumAge: 60_000 }
+        )
+    }
+
     const handleSave = async (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault()
         setActionError(null)
@@ -344,6 +388,33 @@ export default function VendorSettingsPage() {
             return
         }
 
+        const latText = latitude.trim()
+        const lngText = longitude.trim()
+        let latPayload: number | null = null
+        let lngPayload: number | null = null
+        if (latText !== '' || lngText !== '') {
+            if (latText === '' || lngText === '') {
+                setActionError('يرجى إدخال خط العرض وخط الطول معاً أو تركهما فارغين.')
+                return
+            }
+            const nextLat = Number(latText)
+            const nextLng = Number(lngText)
+            if (
+                !Number.isFinite(nextLat) ||
+                !Number.isFinite(nextLng) ||
+                nextLat < -90 ||
+                nextLat > 90 ||
+                nextLng < -180 ||
+                nextLng > 180 ||
+                (nextLat === 0 && nextLng === 0)
+            ) {
+                setActionError('إحداثيات موقع المطعم غير صالحة (خط العرض بين -90 و90، وخط الطول بين -180 و180).')
+                return
+            }
+            latPayload = nextLat
+            lngPayload = nextLng
+        }
+
         setSaving(true)
         try {
             const { restaurant: updated } = await updateVendorSettings(
@@ -355,6 +426,8 @@ export default function VendorSettingsPage() {
                     address: address.trim(),
                     wilaya: wilaya.trim(),
                     working_hours: workingHours.trim(),
+                    latitude: latPayload,
+                    longitude: lngPayload,
                     is_open: isOpen,
                 },
                 restaurantId
@@ -367,6 +440,17 @@ export default function VendorSettingsPage() {
             setAddress(updated.address ?? '')
             setWilaya(updated.wilaya ?? '')
             setWorkingHours(updated.working_hours ?? '')
+            setLatitude(
+                typeof updated.latitude === 'number' && Number.isFinite(updated.latitude)
+                    ? String(updated.latitude)
+                    : ''
+            )
+            setLongitude(
+                typeof updated.longitude === 'number' && Number.isFinite(updated.longitude)
+                    ? String(updated.longitude)
+                    : ''
+            )
+            setLocationError(null)
             setIsOpen(updated.is_open !== false)
             setNotice('تم حفظ إعدادات المنشأة بنجاح')
         } catch (err) {
@@ -457,7 +541,7 @@ export default function VendorSettingsPage() {
                 </button>
             </header>
 
-            <ModerationBanner restaurant={restaurant} />
+            <VendorModerationBanner restaurant={restaurant} />
 
             {softDeleted && (
                 <div
@@ -678,6 +762,111 @@ export default function VendorSettingsPage() {
                             className="w-full"
                         />
                     </div>
+                </section>
+
+                <section className="card p-5 space-y-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0">
+                            <h2 className="font-bold flex items-center gap-2">
+                                <MapPin size={17} className="text-[var(--primary)] shrink-0" aria-hidden="true" />
+                                الموقع الجغرافي للمطعم (GPS)
+                            </h2>
+                            <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
+                                تحديد إحداثيات المطعم يفعّل التحقق التلقائي من نطاق التوصيل بالكيلومتر عند إرفاق الزبون لموقعه.
+                            </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <button
+                                type="button"
+                                onClick={handleDetectRestaurantLocation}
+                                disabled={controlsDisabled || locating}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs font-bold text-[var(--primary)] hover:border-[var(--primary)] disabled:opacity-50"
+                            >
+                                {locating ? (
+                                    <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                                ) : (
+                                    <LocateFixed size={14} aria-hidden="true" />
+                                )}
+                                {locating ? 'جارٍ تحديد الموقع...' : 'تحديد موقع المطعم (GPS)'}
+                            </button>
+                            {(latitude.trim() !== '' || longitude.trim() !== '') && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setLatitude('')
+                                        setLongitude('')
+                                        setLocationError(null)
+                                        setNotice(null)
+                                    }}
+                                    disabled={controlsDisabled}
+                                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-[var(--border)] text-xs font-bold text-[var(--text-secondary)] hover:text-[var(--error-text)] disabled:opacity-50"
+                                >
+                                    <X size={13} aria-hidden="true" />
+                                    مسح
+                                </button>
+                            )}
+                        </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div className="min-w-0">
+                            <label htmlFor="restaurant-latitude" className="block text-xs font-bold text-[var(--text-secondary)] mb-1.5">
+                                خط العرض (Latitude)
+                            </label>
+                            <input
+                                id="restaurant-latitude"
+                                name="latitude"
+                                type="number"
+                                step="any"
+                                min={-90}
+                                max={90}
+                                disabled={controlsDisabled}
+                                value={latitude}
+                                onChange={(event) => { setLatitude(event.target.value); setLocationError(null) }}
+                                placeholder="مثال: 32.490900"
+                                className="w-full"
+                                dir="ltr"
+                            />
+                        </div>
+                        <div className="min-w-0">
+                            <label htmlFor="restaurant-longitude" className="block text-xs font-bold text-[var(--text-secondary)] mb-1.5">
+                                خط الطول (Longitude)
+                            </label>
+                            <input
+                                id="restaurant-longitude"
+                                name="longitude"
+                                type="number"
+                                step="any"
+                                min={-180}
+                                max={180}
+                                disabled={controlsDisabled}
+                                value={longitude}
+                                onChange={(event) => { setLongitude(event.target.value); setLocationError(null) }}
+                                placeholder="مثال: 3.673500"
+                                className="w-full"
+                                dir="ltr"
+                            />
+                        </div>
+                    </div>
+
+                    {hasValidPreviewCoords && (
+                        <a
+                            href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${parsedLat},${parsedLng}`)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--primary)] hover:underline"
+                        >
+                            <MapPin size={13} aria-hidden="true" />
+                            <span>معاينة موقع المطعم على خرائط Google</span>
+                            <ExternalLink size={12} aria-hidden="true" />
+                        </a>
+                    )}
+
+                    {locationError && (
+                        <p role="alert" className="text-xs font-semibold text-[var(--warning-text)]">
+                            {locationError}
+                        </p>
+                    )}
                 </section>
 
                 <section className="rounded-[var(--radius-md)] border border-[var(--error)]/30 bg-[var(--error)]/5 p-5">

@@ -4,6 +4,10 @@ use crate::db::{
     normalize_arabic, now_iso,
 };
 use crate::error::{json_ok, ApiError, ApiResult};
+use crate::flash_deals::{
+    compute_order_flash_discounts, load_active_deals_for_restaurant, DealQuotaTarget,
+    FlashDealReservation,
+};
 use crate::models::{
     DeliveryLocation, DeliveryZone, Order, OrderEvent, OrderItem, OrderStatus, Restaurant, UserRole,
 };
@@ -12,7 +16,7 @@ use crate::routes::helpers::{
 };
 use serde::Deserialize;
 use serde_json::json;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use wasm_bindgen::JsValue;
 use worker::{Cors, D1Database, Request, Result, Response, RouteContext};
 
@@ -40,7 +44,38 @@ const ORDER_INSERT_SQL: &str = concat!(
     "INSERT INTO orders (id, order_number, customer_id, restaurant_id, status, items_json, ",
     "subtotal_da, delivery_fee_da, discount_da, total_da, is_delivery, delivery_location_json, ",
     "delivery_notes, created_at, updated_at) VALUES (?1, (SELECT value FROM counters WHERE name = 'orders'), ",
-    "?2, ?3, 'pending', ?4, ?5, ?6, 0, ?7, ?8, ?9, ?10, ?11, ?12)"
+    "?2, ?3, 'pending', ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)"
+);
+
+const DEAL_ITEM_RESERVE_SQL: &str = concat!(
+    "UPDATE flash_deal_items SET sold_quantity = sold_quantity + ?1 ",
+    "WHERE deal_id = ?2 AND menu_item_id = ?3 ",
+    "AND (max_quantity IS NULL OR sold_quantity + ?1 <= max_quantity)"
+);
+
+const DEAL_ALL_RESERVE_SQL: &str = concat!(
+    "UPDATE flash_deals SET sold_quantity = sold_quantity + ?1 ",
+    "WHERE id = ?2 AND is_active = 1 AND ends_at > ?3 ",
+    "AND (max_quantity IS NULL OR sold_quantity + ?1 <= max_quantity)"
+);
+
+const DEAL_ITEM_COMPENSATE_SQL: &str = concat!(
+    "UPDATE flash_deal_items SET sold_quantity = MAX(0, sold_quantity - ?1) ",
+    "WHERE deal_id = ?2 AND menu_item_id = ?3"
+);
+
+const DEAL_ALL_COMPENSATE_SQL: &str = concat!(
+    "UPDATE flash_deals SET sold_quantity = MAX(0, sold_quantity - ?1) ",
+    "WHERE id = ?2"
+);
+
+const DEAL_AUTO_CLOSE_IF_EXHAUSTED_SQL: &str = concat!(
+    "UPDATE flash_deals SET is_active = 0 WHERE id = ?1 AND is_active = 1 AND (",
+    "(scope = 'all' AND max_quantity IS NOT NULL AND sold_quantity >= max_quantity) ",
+    "OR (scope = 'items' AND NOT EXISTS (",
+    "SELECT 1 FROM flash_deal_items fdi WHERE fdi.deal_id = flash_deals.id ",
+    "AND (fdi.max_quantity IS NULL OR fdi.sold_quantity < fdi.max_quantity)",
+    ")))"
 );
 
 const USER_ORDER_COUNT_SQL: &str =
@@ -65,6 +100,7 @@ const STOCK_COMPENSATE_SQL: &str = concat!(
 );
 
 const EARTH_RADIUS_KM: f64 = 6371.0;
+const MAX_DELIVERY_NOTES_CHARS: usize = 300;
 
 #[derive(Debug, Deserialize)]
 struct CreateOrderRequest {
@@ -76,6 +112,8 @@ struct CreateOrderRequest {
     delivery_location: Option<DeliveryLocation>,
     #[serde(default)]
     delivery_notes: Option<String>,
+    #[serde(default)]
+    expected_discount_da: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -100,6 +138,15 @@ struct CounterRow {
 #[derive(Debug, Deserialize)]
 struct MaintenanceModeRow {
     maintenance_mode: i64,
+}
+
+#[derive(Debug, Deserialize)]
+struct UserPhoneRow {
+    phone: Option<String>,
+}
+
+fn has_verified_phone(phone: Option<&str>) -> bool {
+    phone.map(|p| !p.trim().is_empty()).unwrap_or(false)
 }
 
 #[derive(Debug, Deserialize)]
@@ -147,6 +194,7 @@ fn calculate_delivery_fee(
 enum DeliveryCheckError {
     Disabled,
     InvalidAddress,
+    InvalidCoordinates,
     OutOfZone,
     OutOfRange {
         distance_km: f64,
@@ -169,6 +217,10 @@ impl DeliveryCheckError {
             Self::InvalidAddress => {
                 ApiError::bad_request("INVALID_ADDRESS", "عنوان التوصيل مطلوب")
             }
+            Self::InvalidCoordinates => ApiError::bad_request(
+                "INVALID_COORDINATES",
+                "إحداثيات الموقع الجغرافي غير صالحة",
+            ),
             Self::OutOfZone => {
                 let mut err = ApiError::bad_request(
                     "DELIVERY_UNAVAILABLE",
@@ -215,8 +267,28 @@ impl DeliveryCheckError {
     }
 }
 
+fn are_valid_coordinates(lat: f64, lng: f64) -> bool {
+    lat.is_finite()
+        && lng.is_finite()
+        && (-90.0..=90.0).contains(&lat)
+        && (-180.0..=180.0).contains(&lng)
+}
+
 fn has_real_coordinates(lat: f64, lng: f64) -> bool {
-    lat.is_finite() && lng.is_finite() && (lat != 0.0 || lng != 0.0)
+    are_valid_coordinates(lat, lng) && (lat != 0.0 || lng != 0.0)
+}
+
+fn sanitize_delivery_notes(raw: Option<&str>) -> ApiResult<Option<String>> {
+    let Some(trimmed) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    if trimmed.chars().count() > MAX_DELIVERY_NOTES_CHARS {
+        return Err(ApiError::bad_request(
+            "INVALID_DELIVERY_NOTES",
+            format!("ملاحظات الطلب يجب ألا تتجاوز {MAX_DELIVERY_NOTES_CHARS} حرف"),
+        ));
+    }
+    Ok(Some(trimmed.to_string()))
 }
 
 fn haversine_distance_km(lat1: f64, lng1: f64, lat2: f64, lng2: f64) -> f64 {
@@ -268,6 +340,9 @@ fn resolve_delivery(
     let address = location.address.trim();
     if address.is_empty() {
         return Err(DeliveryCheckError::InvalidAddress);
+    }
+    if !are_valid_coordinates(location.lat, location.lng) {
+        return Err(DeliveryCheckError::InvalidCoordinates);
     }
     let mut normalized_location = location.clone();
     normalized_location.address = address.to_string();
@@ -346,6 +421,39 @@ async fn restore_reserved_stock(db: &D1Database, reserved: &[(String, i64)], now
     }
 }
 
+async fn restore_reserved_deals(db: &D1Database, reserved: &[FlashDealReservation]) {
+    if reserved.is_empty() {
+        return;
+    }
+    let mut statements = Vec::with_capacity(reserved.len());
+    for entry in reserved {
+        let prepared = match &entry.target {
+            DealQuotaTarget::Item {
+                deal_id,
+                menu_item_id,
+            } => db.prepare(DEAL_ITEM_COMPENSATE_SQL).bind(&[
+                JsValue::from_f64(entry.quantity as f64),
+                JsValue::from_str(deal_id),
+                JsValue::from_str(menu_item_id),
+            ]),
+            DealQuotaTarget::AllDeal { deal_id } => db.prepare(DEAL_ALL_COMPENSATE_SQL).bind(&[
+                JsValue::from_f64(entry.quantity as f64),
+                JsValue::from_str(deal_id),
+            ]),
+        };
+        match prepared {
+            Ok(stmt) => statements.push(stmt),
+            Err(err) => {
+                worker::console_error!("[orders] failed to prepare deal compensation: {}", err);
+                return;
+            }
+        }
+    }
+    if let Err(err) = db.batch(statements).await {
+        worker::console_error!("[orders] failed to compensate reserved flash deals: {}", err);
+    }
+}
+
 async fn fetch_order_row(db: &D1Database, id: &str) -> ApiResult<OrderRow> {
     let sql = format!(
         "SELECT {ORDER_SELECT_COLUMNS} FROM orders o LEFT JOIN restaurants r ON r.id = o.restaurant_id LEFT JOIN users u ON u.id = o.customer_id WHERE o.id = ?1"
@@ -404,6 +512,19 @@ async fn create_order_inner(req: Request, ctx: &RouteContext<Cors>) -> ApiResult
         return Err(ApiError::service_unavailable(
             "MAINTENANCE_MODE",
             "المنصة في وضع الصيانة حالياً، يرجى المحاولة لاحقاً",
+        ));
+    }
+
+    let user_phone_row = db
+        .prepare("SELECT phone FROM users WHERE id = ?1")
+        .bind(&[JsValue::from_str(&claims.user_id)])?
+        .first::<UserPhoneRow>(None)
+        .await?
+        .ok_or_else(|| ApiError::unauthorized("User account no longer exists"))?;
+    if !has_verified_phone(user_phone_row.phone.as_deref()) {
+        return Err(ApiError::bad_request(
+            "PHONE_REQUIRED",
+            "يجب توثيق رقم هاتفك عبر واتساب قبل تأكيد الطلب.",
         ));
     }
 
@@ -534,16 +655,35 @@ async fn create_order_inner(req: Request, ctx: &RouteContext<Cors>) -> ApiResult
     }
 
     let subtotal_da = calculate_subtotal(&priced_lines);
+    let active_deals = load_active_deals_for_restaurant(&db, &restaurant.id, &now).await?;
+    let flash_summary =
+        compute_order_flash_discounts(&requested_totals, &item_order, &menu_items, &active_deals);
+    let discount_da = flash_summary.total_discount_da.min(subtotal_da).max(0);
+    if let Some(expected_discount) = payload.expected_discount_da {
+        if expected_discount > 0 && discount_da < expected_discount {
+            return Err(ApiError::conflict(
+                "FLASH_DEAL_EXPIRED",
+                "انتهى العرض السريع أو نفدت الكمية المخفّضة أثناء مراجعة طلبك. تم تحديث السعر الحالي.",
+                Some(json!({
+                    "expected_discount_da": expected_discount,
+                    "actual_discount_da": discount_da,
+                })),
+            ));
+        }
+    }
+    let net_subtotal_da = (subtotal_da - discount_da).max(0);
+
+    let delivery_notes = sanitize_delivery_notes(payload.delivery_notes.as_deref())?;
     let delivery_location_input = payload.delivery_location;
     let (delivery_location, delivery_fee_da) = if payload.is_delivery {
         let (location, fee_da) =
-            resolve_delivery(&restaurant, delivery_location_input.as_ref(), subtotal_da)
+            resolve_delivery(&restaurant, delivery_location_input.as_ref(), net_subtotal_da)
                 .map_err(DeliveryCheckError::into_api_error)?;
         (Some(location), fee_da)
     } else {
-        (delivery_location_input, 0)
+        (None, 0)
     };
-    let total_da = subtotal_da + delivery_fee_da;
+    let total_da = net_subtotal_da + delivery_fee_da;
 
     let items_json = serde_json::to_string(&order_items)?;
     let delivery_location_json = match &delivery_location {
@@ -602,6 +742,61 @@ async fn create_order_inner(req: Request, ctx: &RouteContext<Cors>) -> ApiResult
         ));
     }
 
+    let mut reserved_deals: Vec<FlashDealReservation> =
+        Vec::with_capacity(flash_summary.reservations.len());
+    if !flash_summary.reservations.is_empty() {
+        let mut deal_statements = Vec::with_capacity(flash_summary.reservations.len());
+        for entry in &flash_summary.reservations {
+            match &entry.target {
+                DealQuotaTarget::Item {
+                    deal_id,
+                    menu_item_id,
+                } => {
+                    deal_statements.push(db.prepare(DEAL_ITEM_RESERVE_SQL).bind(&[
+                        JsValue::from_f64(entry.quantity as f64),
+                        JsValue::from_str(deal_id),
+                        JsValue::from_str(menu_item_id),
+                    ])?);
+                }
+                DealQuotaTarget::AllDeal { deal_id } => {
+                    deal_statements.push(db.prepare(DEAL_ALL_RESERVE_SQL).bind(&[
+                        JsValue::from_f64(entry.quantity as f64),
+                        JsValue::from_str(deal_id),
+                        JsValue::from_str(&now),
+                    ])?);
+                }
+            }
+        }
+        let deal_results = match db.batch(deal_statements).await {
+            Ok(results) => results,
+            Err(err) => {
+                restore_reserved_stock(&db, &reserved, &now).await;
+                return Err(ApiError::from(err));
+            }
+        };
+        let mut deal_failed = false;
+        for (index, entry) in flash_summary.reservations.iter().enumerate() {
+            let changes = deal_results
+                .get(index)
+                .and_then(|result| result.meta().ok().flatten())
+                .and_then(|meta| meta.changes);
+            if changes == Some(1) {
+                reserved_deals.push(entry.clone());
+            } else {
+                deal_failed = true;
+            }
+        }
+        if deal_failed {
+            restore_reserved_deals(&db, &reserved_deals).await;
+            restore_reserved_stock(&db, &reserved, &now).await;
+            return Err(ApiError::conflict(
+                "FLASH_DEAL_EXHAUSTED",
+                "نفدت الكمية المخصصة لهذا العرض السريع للتو. أعد المحاولة للسعر المحدّث.",
+                None,
+            ));
+        }
+    }
+
     let mut statements = Vec::new();
     statements.push(db.prepare(COUNTER_INCREMENT_SQL));
     statements.push(db.prepare(ORDER_INSERT_SQL).bind(&[
@@ -611,13 +806,14 @@ async fn create_order_inner(req: Request, ctx: &RouteContext<Cors>) -> ApiResult
         JsValue::from_str(&items_json),
         JsValue::from_f64(subtotal_da as f64),
         JsValue::from_f64(delivery_fee_da as f64),
+        JsValue::from_f64(discount_da as f64),
         JsValue::from_f64(total_da as f64),
         JsValue::from_f64(if payload.is_delivery { 1.0 } else { 0.0 }),
         match &delivery_location_json {
             Some(raw) => JsValue::from_str(raw),
             None => JsValue::NULL,
         },
-        match &payload.delivery_notes {
+        match &delivery_notes {
             Some(notes) => JsValue::from_str(notes),
             None => JsValue::NULL,
         },
@@ -629,9 +825,20 @@ async fn create_order_inner(req: Request, ctx: &RouteContext<Cors>) -> ApiResult
         JsValue::from_str(&claims.user_id),
     ])?);
 
+    let mut touched_deal_ids: HashSet<&str> = HashSet::new();
+    for entry in &reserved_deals {
+        if touched_deal_ids.insert(entry.deal_id.as_str()) {
+            statements.push(
+                db.prepare(DEAL_AUTO_CLOSE_IF_EXHAUSTED_SQL)
+                    .bind(&[JsValue::from_str(&entry.deal_id)])?,
+            );
+        }
+    }
+
     let results = match db.batch(statements).await {
         Ok(results) => results,
         Err(err) => {
+            restore_reserved_deals(&db, &reserved_deals).await;
             restore_reserved_stock(&db, &reserved, &now).await;
             return Err(ApiError::from(err));
         }
@@ -654,12 +861,17 @@ async fn create_order_inner(req: Request, ctx: &RouteContext<Cors>) -> ApiResult
             .ok_or_else(|| ApiError::internal("Failed to read created order number"))?,
     };
 
+    let customer_phone = user_phone_row
+        .phone
+        .filter(|phone| !phone.trim().is_empty())
+        .or_else(|| (!claims.phone.is_empty()).then(|| claims.phone.clone()));
+
     let order = Order {
         id: order_id,
         order_number,
         customer_id: claims.user_id.clone(),
         customer_name: None,
-        customer_phone: (!claims.phone.is_empty()).then(|| claims.phone.clone()),
+        customer_phone,
         restaurant_id: restaurant.id.clone(),
         restaurant_name: Some(restaurant.name.clone()),
         restaurant_phone: restaurant.phone.clone(),
@@ -668,10 +880,10 @@ async fn create_order_inner(req: Request, ctx: &RouteContext<Cors>) -> ApiResult
         items: order_items,
         subtotal_da,
         delivery_fee_da,
-        discount_da: 0,
+        discount_da,
         total_da,
         delivery_location,
-        delivery_notes: payload.delivery_notes,
+        delivery_notes,
         is_delivery: payload.is_delivery,
         cancellation_reason: None,
         created_at: now.clone(),
@@ -1086,5 +1298,47 @@ mod tests {
             address: "Cité 5, Hydra".to_string(),
         };
         assert!(resolve_delivery(&restaurant, Some(&zero_coords), 1500).is_ok());
+
+        for invalid in [
+            DeliveryLocation {
+                lat: 91.0,
+                lng: 3.0,
+                address: "Cité 5, Hydra".to_string(),
+            },
+            DeliveryLocation {
+                lat: 36.7,
+                lng: -181.0,
+                address: "Cité 5, Hydra".to_string(),
+            },
+            DeliveryLocation {
+                lat: f64::NAN,
+                lng: 3.0,
+                address: "Cité 5, Hydra".to_string(),
+            },
+        ] {
+            assert_eq!(
+                resolve_delivery(&restaurant, Some(&invalid), 1500).unwrap_err(),
+                DeliveryCheckError::InvalidCoordinates
+            );
+        }
+    }
+
+    #[test]
+    fn delivery_notes_sanitization_trims_and_enforces_limit() {
+        assert_eq!(sanitize_delivery_notes(None).unwrap(), None);
+        assert_eq!(sanitize_delivery_notes(Some("   \n\t  ")).unwrap(), None);
+        assert_eq!(
+            sanitize_delivery_notes(Some("  بدون بصل  ")).unwrap().as_deref(),
+            Some("بدون بصل")
+        );
+        let at_limit = "أ".repeat(MAX_DELIVERY_NOTES_CHARS);
+        assert_eq!(
+            sanitize_delivery_notes(Some(&at_limit)).unwrap().as_deref(),
+            Some(at_limit.as_str())
+        );
+        let over_limit = "أ".repeat(MAX_DELIVERY_NOTES_CHARS + 1);
+        let err = sanitize_delivery_notes(Some(&over_limit)).unwrap_err();
+        assert_eq!(err.status, 400);
+        assert_eq!(err.code, "INVALID_DELIVERY_NOTES");
     }
 }

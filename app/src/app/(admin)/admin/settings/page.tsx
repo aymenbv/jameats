@@ -333,7 +333,7 @@ export default function AdminSettingsPage() {
                             htmlFor="support-phone"
                             className="block text-xs font-bold text-[var(--text-secondary)] mb-2"
                         >
-                            رقم الدعم الفني
+                            رقم الهاتف وواتساب الدعم (الاعتماد والاشتراكات)
                         </label>
                         <input
                             id="support-phone"
@@ -348,8 +348,8 @@ export default function AdminSettingsPage() {
                             required
                         />
                         <p className="text-[11px] text-[var(--text-secondary)] leading-5 mt-1.5">
-                            رقم هاتف جزائري صحيح (مثال: +213555123456 أو 0555123456). يُحفظ بصيغة
-                            دولية موحّدة.
+                            رقم هاتف جزائري صحيح (مثال: +213555123456 أو 0555123456). يظهر
+                            لأصحاب المطاعم للتواصل عبر واتساب والاتصال لاعتماد الحسابات وتفعيل باقة Pro.
                         </p>
                     </div>
 

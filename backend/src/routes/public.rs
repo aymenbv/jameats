@@ -1,6 +1,12 @@
-use crate::db::{get_db, is_panic_active, normalize_arabic, now_iso, query_param};
+use crate::db::{
+    get_db, is_panic_active, millis_from_iso, normalize_arabic, now_iso, query_param,
+};
 use crate::error::{json_ok, ApiError, ApiResult};
-use crate::models::{FlashDeal, MenuItem, PublicSettings, Restaurant};
+use crate::flash_deals::{
+    deal_has_orderable_capacity, load_active_deals_for_restaurant, load_deal_items_map,
+    rank_and_interleave_deals, score_flash_deal, FlashDealItemRow, FlashDealRow, ScoredDealMeta,
+};
+use crate::models::{MenuItem, PublicSettings, Restaurant};
 use crate::routes::helpers::{
     finish, MenuItemRow, RestaurantRow, MENU_ITEM_COLUMNS, RESTAURANT_COLUMNS,
 };
@@ -8,39 +14,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use wasm_bindgen::JsValue;
 use worker::{Cors, Request, Result, Response, RouteContext};
-
-#[derive(Debug, Deserialize)]
-struct FlashDealRow {
-    id: String,
-    restaurant_id: String,
-    restaurant_name: Option<String>,
-    title: String,
-    title_ar: Option<String>,
-    description: Option<String>,
-    discount_percent: i64,
-    image_url: Option<String>,
-    starts_at: Option<String>,
-    ends_at: String,
-    is_active: i64,
-}
-
-impl FlashDealRow {
-    fn into_flash_deal(self) -> FlashDeal {
-        FlashDeal {
-            id: self.id,
-            restaurant_id: self.restaurant_id,
-            restaurant_name: self.restaurant_name,
-            title: self.title,
-            title_ar: self.title_ar,
-            description: self.description,
-            discount_percent: self.discount_percent,
-            image_url: self.image_url,
-            starts_at: self.starts_at,
-            ends_at: self.ends_at,
-            is_active: self.is_active != 0,
-        }
-    }
-}
 
 #[derive(Debug, Deserialize)]
 struct HealthRow {
@@ -239,9 +212,14 @@ async fn get_restaurant_inner(_req: Request, ctx: &RouteContext<Cors>) -> ApiRes
         .into_iter()
         .map(MenuItemRow::into_menu_item)
         .collect();
+    let active_deals = load_active_deals_for_restaurant(&db, &id, &now).await?;
 
     Ok(json_ok(
-        &json!({ "restaurant": restaurant, "menu_items": menu_items }),
+        &json!({
+            "restaurant": restaurant,
+            "menu_items": menu_items,
+            "active_deals": active_deals,
+        }),
         200,
         &ctx.data,
     )?)
@@ -254,13 +232,17 @@ pub async fn get_restaurant(req: Request, ctx: RouteContext<Cors>) -> Result<Res
 async fn list_flash_deals_inner(_req: Request, ctx: &RouteContext<Cors>) -> ApiResult<Response> {
     let db = get_db(&ctx.env)?;
     let now = now_iso();
+    let now_ms = worker::Date::now().as_millis();
     let sql = concat!(
         "SELECT f.id, f.restaurant_id, r.name AS restaurant_name, f.title, f.title_ar, ",
-        "f.description, f.discount_percent, f.image_url, f.starts_at, f.ends_at, f.is_active ",
+        "f.description, f.discount_percent, f.scope, f.max_quantity, f.sold_quantity, ",
+        "f.image_url, f.starts_at, f.ends_at, f.is_active, f.created_at, ",
+        "r.subscription_tier, r.rating AS restaurant_rating, r.image_url AS restaurant_image, ",
+        "(SELECT COUNT(*) FROM menu_items mi WHERE mi.restaurant_id = r.id AND mi.available = 1 AND mi.stock_quantity > 0) AS available_menu_count ",
         "FROM flash_deals f JOIN restaurants r ON r.id = f.restaurant_id ",
         "WHERE f.is_active = 1 AND f.ends_at > ?1 ",
         "AND (f.starts_at IS NULL OR f.starts_at <= ?1) ",
-        "AND r.is_active = 1 AND r.is_verified = 1 ",
+        "AND r.is_active = 1 AND r.is_verified = 1 AND r.is_open = 1 ",
         "AND NOT (r.panic_mode = 1 AND (r.panic_until IS NULL OR r.panic_until > ?1)) ",
         "ORDER BY f.ends_at ASC"
     );
@@ -270,11 +252,55 @@ async fn list_flash_deals_inner(_req: Request, ctx: &RouteContext<Cors>) -> ApiR
         .all()
         .await?;
     let rows: Vec<FlashDealRow> = result.results()?;
-    let deals: Vec<FlashDeal> = rows
-        .into_iter()
-        .map(FlashDealRow::into_flash_deal)
-        .collect();
+    if rows.is_empty() {
+        return Ok(json_ok(&json!({ "deals": [] }), 200, &ctx.data)?);
+    }
 
+    let deal_ids: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
+    let mut items_map = load_deal_items_map(&db, &deal_ids).await?;
+
+    let mut scored: Vec<ScoredDealMeta> = Vec::with_capacity(rows.len());
+    for row in rows {
+        let item_rows = items_map.remove(&row.id).unwrap_or_default();
+        if !deal_has_orderable_capacity(&row, &item_rows) {
+            continue;
+        }
+        let is_pro = row.subscription_tier.as_deref() == Some("pro");
+        let rating = row.restaurant_rating.unwrap_or(0.0);
+        let ends_at_ms = millis_from_iso(&row.ends_at).unwrap_or(now_ms);
+        let remaining_ms = ends_at_ms.saturating_sub(now_ms);
+
+        // Compute aggregate max_quantity for scarcity boost when every item in the deal is capped
+        let items: Vec<_> = item_rows
+            .into_iter()
+            .filter(FlashDealItemRow::is_orderable_in_deal)
+            .map(FlashDealItemRow::into_model)
+            .collect();
+        let deal = row.into_model(items);
+        let aggregate_max = if deal.scope == "all" {
+            deal.max_quantity
+        } else if !deal.items.is_empty() && deal.items.iter().all(|it| it.max_quantity.is_some()) {
+            Some(deal.items.iter().filter_map(|it| it.max_quantity).sum())
+        } else {
+            None
+        };
+
+        let score = score_flash_deal(
+            deal.discount_percent,
+            remaining_ms,
+            is_pro,
+            rating,
+            aggregate_max,
+            deal.remaining_quantity,
+        );
+        scored.push(ScoredDealMeta {
+            deal,
+            score,
+            ends_at_ms,
+        });
+    }
+
+    let deals = rank_and_interleave_deals(scored);
     Ok(json_ok(&json!({ "deals": deals }), 200, &ctx.data)?)
 }
 

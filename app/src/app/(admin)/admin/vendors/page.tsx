@@ -11,11 +11,13 @@ import {
     PauseCircle,
     Pencil,
     Play,
+    Plus,
     RefreshCw,
     Search,
+    Store,
     X,
 } from 'lucide-react'
-import { fetchAdminVendors, updateAdminVendor } from '@/lib/api/client'
+import { createAdminVendor, fetchAdminVendors, updateAdminVendor } from '@/lib/api/client'
 import {
     formatDa,
     formatShortDate as formatDate,
@@ -216,6 +218,25 @@ export default function VendorsManagementPage() {
     const [selectedVendor, setSelectedVendor] = useState<Restaurant | null>(null)
     const [editingId, setEditingId] = useState<string | null>(null)
     const [rateInput, setRateInput] = useState('')
+    const [createOpen, setCreateOpen] = useState(false)
+    const [createBusy, setCreateBusy] = useState(false)
+    const [createError, setCreateError] = useState<string | null>(null)
+    const [createNotice, setCreateNotice] = useState<string | null>(null)
+    const [newName, setNewName] = useState('')
+    const [newNameAr, setNewNameAr] = useState('')
+    const [newUsername, setNewUsername] = useState('')
+    const [newCuisine, setNewCuisine] = useState('')
+    const [newPhone, setNewPhone] = useState('')
+    const [newWilaya, setNewWilaya] = useState('')
+    const [newAddress, setNewAddress] = useState('')
+    const [newWorkingHours, setNewWorkingHours] = useState('10:00 - 23:00')
+    const [newPickupTime, setNewPickupTime] = useState('15')
+    const [newCommissionRate, setNewCommissionRate] = useState('')
+    const [newOwnerEmail, setNewOwnerEmail] = useState('')
+    const [newOwnerPhone, setNewOwnerPhone] = useState('')
+    const [newOwnerName, setNewOwnerName] = useState('')
+    const [newIsVerified, setNewIsVerified] = useState(true)
+    const [newDeliveryEnabled, setNewDeliveryEnabled] = useState(false)
 
     // Pick up ?status=... (e.g. from the dashboard bell).
     useEffect(() => {
@@ -250,13 +271,105 @@ export default function VendorsManagementPage() {
     }, [filter, reloadKey])
 
     useEffect(() => {
-        if (!selectedVendor) return
+        if (!selectedVendor && !createOpen) return
         const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') setSelectedVendor(null)
+            if (event.key === 'Escape') {
+                if (createOpen && !createBusy) setCreateOpen(false)
+                else if (selectedVendor) setSelectedVendor(null)
+            }
         }
         window.addEventListener('keydown', onKeyDown)
         return () => window.removeEventListener('keydown', onKeyDown)
-    }, [selectedVendor])
+    }, [selectedVendor, createOpen, createBusy])
+
+    const resetCreateForm = () => {
+        setNewName('')
+        setNewNameAr('')
+        setNewUsername('')
+        setNewCuisine('')
+        setNewPhone('')
+        setNewWilaya('')
+        setNewAddress('')
+        setNewWorkingHours('10:00 - 23:00')
+        setNewPickupTime('15')
+        setNewCommissionRate('')
+        setNewOwnerEmail('')
+        setNewOwnerPhone('')
+        setNewOwnerName('')
+        setNewIsVerified(true)
+        setNewDeliveryEnabled(false)
+        setCreateError(null)
+    }
+
+    const openCreateModal = () => {
+        resetCreateForm()
+        setCreateNotice(null)
+        setCreateOpen(true)
+    }
+
+    const submitCreateVendor = async (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault()
+        setCreateError(null)
+
+        const trimmedName = newName.trim()
+        if (!trimmedName) {
+            setCreateError('اسم المطعم مطلوب')
+            return
+        }
+        if (!newOwnerEmail.trim() && !newOwnerPhone.trim()) {
+            setCreateError('يرجى إدخال البريد الإلكتروني أو رقم الهاتف لصاحب المطعم')
+            return
+        }
+
+        const parsedPickup = Number(newPickupTime.trim() || '15')
+        if (!Number.isInteger(parsedPickup) || parsedPickup < 1 || parsedPickup > 240) {
+            setCreateError('وقت التحضير يجب أن يكون رقماً صحيحاً بين 1 و 240 دقيقة')
+            return
+        }
+
+        let commissionRate: number | undefined
+        if (newCommissionRate.trim() !== '') {
+            const parsedRate = Number(newCommissionRate.trim())
+            if (!Number.isFinite(parsedRate) || parsedRate < 0 || parsedRate > 100) {
+                setCreateError('نسبة العمولة يجب أن تكون بين 0 و 100')
+                return
+            }
+            commissionRate = parsedRate
+        }
+
+        setCreateBusy(true)
+        try {
+            const res = await createAdminVendor({
+                name: trimmedName,
+                name_ar: newNameAr.trim() || undefined,
+                username: newUsername.trim() || undefined,
+                cuisine: newCuisine.trim() || undefined,
+                phone: newPhone.trim() || undefined,
+                wilaya: newWilaya.trim() || undefined,
+                address: newAddress.trim() || undefined,
+                working_hours: newWorkingHours.trim() || undefined,
+                pickup_time: parsedPickup,
+                commission_rate: commissionRate,
+                owner_email: newOwnerEmail.trim() || undefined,
+                owner_phone: newOwnerPhone.trim() || undefined,
+                owner_name: newOwnerName.trim() || undefined,
+                is_verified: newIsVerified,
+                delivery_enabled: newDeliveryEnabled,
+            })
+            setCreateOpen(false)
+            resetCreateForm()
+            setCreateNotice(
+                res.owner.created
+                    ? `تم إنشاء مطعم «${res.vendor.name}» وإنشاء حساب بائع جديد للمالك بنجاح.`
+                    : `تم إنشاء مطعم «${res.vendor.name}» وربطه بحساب المالك (${res.owner.name}) بنجاح.`
+            )
+            setReloadKey((k) => k + 1)
+        } catch (err) {
+            setCreateError(err instanceof Error ? err.message : 'تعذر إنشاء المطعم')
+        } finally {
+            setCreateBusy(false)
+        }
+    }
 
     const changeFilter = (next: VendorFilterKey) => {
         if (next === filter) return
@@ -364,13 +477,40 @@ export default function VendorsManagementPage() {
                             : 'جارٍ تحميل المطاعم...'}
                     </p>
                 </div>
-                <Link
-                    href="/admin/commissions"
-                    className="btn-secondary px-4 py-2 text-xs font-bold"
-                >
-                    الانتقال إلى العمولات
-                </Link>
+                <div className="flex flex-wrap items-center gap-2">
+                    <button
+                        type="button"
+                        onClick={openCreateModal}
+                        className="btn-primary px-4 py-2 text-xs font-bold"
+                    >
+                        <Plus size={15} />
+                        إضافة مطعم
+                    </button>
+                    <Link
+                        href="/admin/commissions"
+                        className="btn-secondary px-4 py-2 text-xs font-bold"
+                    >
+                        الانتقال إلى العمولات
+                    </Link>
+                </div>
             </div>
+
+            {createNotice && (
+                <div
+                    role="status"
+                    className="flex flex-wrap items-center gap-3 rounded-2xl border border-[var(--success)]/30 bg-[var(--success)]/10 px-4 py-3 text-sm font-semibold text-[var(--success-text)]"
+                >
+                    <CheckCircle2 size={16} className="shrink-0" />
+                    <span className="min-w-0 break-words">{createNotice}</span>
+                    <button
+                        type="button"
+                        onClick={() => setCreateNotice(null)}
+                        className="ms-auto text-xs font-bold underline underline-offset-4"
+                    >
+                        إغلاق
+                    </button>
+                </div>
+            )}
 
             <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
                 <div className="flex flex-wrap gap-2" role="group" aria-label="تصفية المطاعم حسب الحالة">
@@ -818,6 +958,321 @@ export default function VendorsManagementPage() {
                                 إغلاق
                             </button>
                         </div>
+                    </div>
+                </div>
+            )}
+
+            {createOpen && (
+                <div
+                    className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
+                    onClick={() => {
+                        if (!createBusy) setCreateOpen(false)
+                    }}
+                >
+                    <div
+                        className="card w-full max-w-2xl max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-5"
+                        onClick={(e) => e.stopPropagation()}
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label="إضافة مطعم جديد"
+                    >
+                        <div className="flex items-start justify-between gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
+                                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--primary-soft)] text-[var(--primary)]">
+                                    <Store size={20} />
+                                </div>
+                                <div className="min-w-0">
+                                    <h2 className="text-xl font-bold font-drama">إضافة مطعم جديد</h2>
+                                    <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                                        أنشئ المطعم واربطه بحساب صاحبه مباشرة من لوحة الإدارة.
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                disabled={createBusy}
+                                onClick={() => setCreateOpen(false)}
+                                className="p-2 rounded-xl border border-[var(--border)] text-[var(--text-secondary)] shrink-0 disabled:opacity-50"
+                                aria-label="إغلاق"
+                            >
+                                <X size={16} />
+                            </button>
+                        </div>
+
+                        {createError && (
+                            <div
+                                role="alert"
+                                className="flex items-start gap-2.5 rounded-2xl border border-[var(--error)]/30 bg-[var(--error)]/10 px-4 py-3 text-xs font-semibold text-[var(--error-text)]"
+                            >
+                                <AlertTriangle size={15} className="mt-0.5 shrink-0" />
+                                <span className="min-w-0 break-words">{createError}</span>
+                            </div>
+                        )}
+
+                        <form onSubmit={submitCreateVendor} className="space-y-5">
+                            <div className="space-y-3">
+                                <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                                    بيانات المطعم
+                                </h3>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                                    <div>
+                                        <label htmlFor="admin-create-name" className="block text-xs font-bold text-[var(--text-secondary)] mb-1">
+                                            اسم المطعم *
+                                        </label>
+                                        <input
+                                            id="admin-create-name"
+                                            type="text"
+                                            value={newName}
+                                            onChange={(e) => setNewName(e.target.value)}
+                                            placeholder="مثال: بيتزا نابولي"
+                                            maxLength={120}
+                                            required
+                                            disabled={createBusy}
+                                            className="w-full !py-2.5 !px-3.5 text-sm"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label htmlFor="admin-create-name-ar" className="block text-xs font-bold text-[var(--text-secondary)] mb-1">
+                                            الاسم بالعربية (اختياري)
+                                        </label>
+                                        <input
+                                            id="admin-create-name-ar"
+                                            type="text"
+                                            value={newNameAr}
+                                            onChange={(e) => setNewNameAr(e.target.value)}
+                                            maxLength={120}
+                                            disabled={createBusy}
+                                            className="w-full !py-2.5 !px-3.5 text-sm"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label htmlFor="admin-create-username" className="block text-xs font-bold text-[var(--text-secondary)] mb-1">
+                                            المعرّف @username (اختياري)
+                                        </label>
+                                        <input
+                                            id="admin-create-username"
+                                            type="text"
+                                            dir="ltr"
+                                            value={newUsername}
+                                            onChange={(e) => setNewUsername(e.target.value)}
+                                            placeholder="يُولّد تلقائياً إن تُرك فارغاً"
+                                            maxLength={60}
+                                            disabled={createBusy}
+                                            className="w-full !py-2.5 !px-3.5 text-sm text-start"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label htmlFor="admin-create-cuisine" className="block text-xs font-bold text-[var(--text-secondary)] mb-1">
+                                            نوع المطبخ
+                                        </label>
+                                        <input
+                                            id="admin-create-cuisine"
+                                            type="text"
+                                            value={newCuisine}
+                                            onChange={(e) => setNewCuisine(e.target.value)}
+                                            placeholder="شاورما، بيتزا، برغر..."
+                                            maxLength={80}
+                                            disabled={createBusy}
+                                            className="w-full !py-2.5 !px-3.5 text-sm"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label htmlFor="admin-create-phone" className="block text-xs font-bold text-[var(--text-secondary)] mb-1">
+                                            هاتف المطعم
+                                        </label>
+                                        <input
+                                            id="admin-create-phone"
+                                            type="tel"
+                                            dir="ltr"
+                                            value={newPhone}
+                                            onChange={(e) => setNewPhone(e.target.value)}
+                                            placeholder="0555 12 34 56"
+                                            maxLength={30}
+                                            disabled={createBusy}
+                                            className="w-full !py-2.5 !px-3.5 text-sm text-start"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label htmlFor="admin-create-wilaya" className="block text-xs font-bold text-[var(--text-secondary)] mb-1">
+                                            الولاية
+                                        </label>
+                                        <input
+                                            id="admin-create-wilaya"
+                                            type="text"
+                                            value={newWilaya}
+                                            onChange={(e) => setNewWilaya(e.target.value)}
+                                            placeholder="الجزائر، غرداية..."
+                                            maxLength={80}
+                                            disabled={createBusy}
+                                            className="w-full !py-2.5 !px-3.5 text-sm"
+                                        />
+                                    </div>
+                                    <div className="sm:col-span-2">
+                                        <label htmlFor="admin-create-address" className="block text-xs font-bold text-[var(--text-secondary)] mb-1">
+                                            العنوان
+                                        </label>
+                                        <input
+                                            id="admin-create-address"
+                                            type="text"
+                                            value={newAddress}
+                                            onChange={(e) => setNewAddress(e.target.value)}
+                                            maxLength={240}
+                                            disabled={createBusy}
+                                            className="w-full !py-2.5 !px-3.5 text-sm"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label htmlFor="admin-create-hours" className="block text-xs font-bold text-[var(--text-secondary)] mb-1">
+                                            ساعات العمل
+                                        </label>
+                                        <input
+                                            id="admin-create-hours"
+                                            type="text"
+                                            value={newWorkingHours}
+                                            onChange={(e) => setNewWorkingHours(e.target.value)}
+                                            maxLength={120}
+                                            disabled={createBusy}
+                                            className="w-full !py-2.5 !px-3.5 text-sm"
+                                        />
+                                    </div>
+                                    <div className="grid grid-cols-2 gap-3">
+                                        <div>
+                                            <label htmlFor="admin-create-pickup" className="block text-xs font-bold text-[var(--text-secondary)] mb-1">
+                                                التحضير (دقيقة)
+                                            </label>
+                                            <input
+                                                id="admin-create-pickup"
+                                                type="number"
+                                                min={1}
+                                                max={240}
+                                                value={newPickupTime}
+                                                onChange={(e) => setNewPickupTime(e.target.value)}
+                                                disabled={createBusy}
+                                                className="w-full !py-2.5 !px-3 text-sm"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label htmlFor="admin-create-rate" className="block text-xs font-bold text-[var(--text-secondary)] mb-1">
+                                                العمولة %
+                                            </label>
+                                            <input
+                                                id="admin-create-rate"
+                                                type="number"
+                                                min={0}
+                                                max={100}
+                                                step="0.1"
+                                                inputMode="decimal"
+                                                value={newCommissionRate}
+                                                onChange={(e) => setNewCommissionRate(e.target.value)}
+                                                placeholder="افتراضي"
+                                                disabled={createBusy}
+                                                className="w-full !py-2.5 !px-3 text-sm"
+                                            />
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="space-y-3 pt-3 border-t border-[var(--border)]">
+                                <div>
+                                    <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                                        حساب صاحب المطعم (المالك) *
+                                    </h3>
+                                    <p className="text-[11px] text-[var(--text-secondary)] mt-1 leading-relaxed">
+                                        أدخل البريد الإلكتروني أو رقم الهاتف. إذا كان الحساب موجوداً سيتم ربطه وترقيته تلقائياً إلى بائع، وإلا سيُنشأ حساب بائع جديد جاهز للدخول.
+                                    </p>
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                                    <div>
+                                        <label htmlFor="admin-create-owner-email" className="block text-xs font-bold text-[var(--text-secondary)] mb-1">
+                                            البريد الإلكتروني للمالك (Google)
+                                        </label>
+                                        <input
+                                            id="admin-create-owner-email"
+                                            type="email"
+                                            dir="ltr"
+                                            value={newOwnerEmail}
+                                            onChange={(e) => setNewOwnerEmail(e.target.value)}
+                                            placeholder="owner@gmail.com"
+                                            disabled={createBusy}
+                                            className="w-full !py-2.5 !px-3.5 text-sm text-start"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label htmlFor="admin-create-owner-phone" className="block text-xs font-bold text-[var(--text-secondary)] mb-1">
+                                            رقم هاتف المالك
+                                        </label>
+                                        <input
+                                            id="admin-create-owner-phone"
+                                            type="tel"
+                                            dir="ltr"
+                                            value={newOwnerPhone}
+                                            onChange={(e) => setNewOwnerPhone(e.target.value)}
+                                            placeholder="0555 12 34 56"
+                                            disabled={createBusy}
+                                            className="w-full !py-2.5 !px-3.5 text-sm text-start"
+                                        />
+                                    </div>
+                                    <div className="sm:col-span-2">
+                                        <label htmlFor="admin-create-owner-name" className="block text-xs font-bold text-[var(--text-secondary)] mb-1">
+                                            اسم صاحب المطعم (اختياري عند إنشاء حساب جديد)
+                                        </label>
+                                        <input
+                                            id="admin-create-owner-name"
+                                            type="text"
+                                            value={newOwnerName}
+                                            onChange={(e) => setNewOwnerName(e.target.value)}
+                                            placeholder="مثال: كريم بن علي"
+                                            maxLength={80}
+                                            disabled={createBusy}
+                                            className="w-full !py-2.5 !px-3.5 text-sm"
+                                        />
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="flex flex-wrap gap-5 pt-2">
+                                <label className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)] cursor-pointer select-none">
+                                    <input
+                                        type="checkbox"
+                                        checked={newIsVerified}
+                                        onChange={(e) => setNewIsVerified(e.target.checked)}
+                                        disabled={createBusy}
+                                        className="h-4 w-4 rounded accent-[var(--primary)]"
+                                    />
+                                    معتمد ونشط فوراً
+                                </label>
+                                <label className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)] cursor-pointer select-none">
+                                    <input
+                                        type="checkbox"
+                                        checked={newDeliveryEnabled}
+                                        onChange={(e) => setNewDeliveryEnabled(e.target.checked)}
+                                        disabled={createBusy}
+                                        className="h-4 w-4 rounded accent-[var(--primary)]"
+                                    />
+                                    تفعيل خدمة التوصيل
+                                </label>
+                            </div>
+
+                            <div className="flex flex-wrap justify-end gap-2 pt-3 border-t border-[var(--border)]">
+                                <button
+                                    type="button"
+                                    disabled={createBusy}
+                                    onClick={() => setCreateOpen(false)}
+                                    className="btn-secondary px-5 py-2.5 text-xs font-bold disabled:opacity-50"
+                                >
+                                    إلغاء
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={createBusy}
+                                    className="btn-primary px-6 py-2.5 text-xs font-bold disabled:opacity-50"
+                                >
+                                    {createBusy ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />}
+                                    {createBusy ? 'جارٍ الإنشاء...' : 'إنشاء المطعم'}
+                                </button>
+                            </div>
+                        </form>
                     </div>
                 </div>
             )}

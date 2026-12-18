@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
+import type { FormEvent } from 'react'
 import {
     AlertTriangle,
     Banknote,
@@ -12,15 +13,18 @@ import {
     Home,
     Landmark,
     Loader2,
+    Plus,
     ReceiptText,
     RefreshCw,
     Settings,
     Star,
     Store,
     Truck,
+    X,
 } from 'lucide-react'
 import {
     ApiError,
+    createVendorRestaurant,
     fetchVendorOverview,
     fetchVendorRestaurants,
     updateVendorPanicMode,
@@ -34,6 +38,7 @@ import {
     VENDOR_STATUS_META,
 } from '@/lib/format'
 import type { Order, Restaurant } from '@/lib/types'
+import { VendorModerationBanner } from '@/components/VendorSupport'
 
 interface VendorOverviewStats {
     today_orders: number
@@ -51,6 +56,7 @@ interface VendorOverviewResponse {
 
 const RESTAURANT_STORAGE_KEY = 'jameats_selected_restaurant_id'
 const RESTAURANT_CHANGE_EVENT = 'jameats:vendor-restaurant-change'
+const RESTAURANT_REFRESH_EVENT = 'jameats:vendor-restaurants-refresh'
 
 interface RestaurantSelectionDetail {
     restaurantId?: string | null
@@ -179,43 +185,275 @@ function formatClockTime(iso: string): string {
     return date.toLocaleTimeString('ar-DZ', { hour: '2-digit', minute: '2-digit' })
 }
 
-function ModerationBanner({ restaurant }: { restaurant: Restaurant }) {
-    const status = getVendorStatus(restaurant)
-    if (status === 'active') return null
-    const meta = VENDOR_STATUS_META[status]
+function CreateVendorRestaurantForm({
+    onCreated,
+    onCancel,
+    submitLabel = 'تسجيل المطعم',
+}: {
+    onCreated: (restaurant: Restaurant) => void
+    onCancel?: () => void
+    submitLabel?: string
+}) {
+    const [name, setName] = useState('')
+    const [nameAr, setNameAr] = useState('')
+    const [cuisine, setCuisine] = useState('')
+    const [phone, setPhone] = useState('')
+    const [wilaya, setWilaya] = useState('')
+    const [address, setAddress] = useState('')
+    const [workingHours, setWorkingHours] = useState('10:00 - 23:00')
+    const [pickupTime, setPickupTime] = useState('15')
+    const [description, setDescription] = useState('')
+    const [deliveryEnabled, setDeliveryEnabled] = useState(false)
+    const [submitting, setSubmitting] = useState(false)
+    const [formError, setFormError] = useState<string | null>(null)
+
+    const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault()
+        setFormError(null)
+
+        const trimmedName = name.trim()
+        if (!trimmedName) {
+            setFormError('اسم المطعم مطلوب')
+            return
+        }
+
+        const parsedPickup = Number(pickupTime.trim() || '15')
+        if (!Number.isInteger(parsedPickup) || parsedPickup < 1 || parsedPickup > 240) {
+            setFormError('وقت التحضير يجب أن يكون رقماً صحيحاً بين 1 و 240 دقيقة')
+            return
+        }
+
+        setSubmitting(true)
+        try {
+            const { restaurant } = await createVendorRestaurant({
+                name: trimmedName,
+                name_ar: nameAr.trim() || undefined,
+                cuisine: cuisine.trim() || undefined,
+                phone: phone.trim() || undefined,
+                wilaya: wilaya.trim() || undefined,
+                address: address.trim() || undefined,
+                working_hours: workingHours.trim() || undefined,
+                description: description.trim() || undefined,
+                delivery_enabled: deliveryEnabled,
+                pickup_time: parsedPickup,
+            })
+            window.dispatchEvent(
+                new CustomEvent(RESTAURANT_REFRESH_EVENT, {
+                    detail: { selectId: restaurant.id },
+                })
+            )
+            onCreated(restaurant)
+        } catch (err) {
+            setFormError(getErrorMessage(err, 'تعذر تسجيل المطعم، يرجى المحاولة مجدداً.'))
+        } finally {
+            setSubmitting(false)
+        }
+    }
+
     return (
-        <div
-            role="status"
-            className={`flex items-start gap-3 rounded-2xl border px-4 py-3 text-sm font-semibold ${meta.badgeClass}`}
-        >
-            <AlertTriangle size={18} className="mt-0.5 shrink-0" />
-            <div className="min-w-0">
-                <p className="font-bold">{meta.label}</p>
-                <p className="mt-1 text-xs leading-relaxed">
-                    {status === 'pending'
-                        ? 'منشأتك قيد المراجعة من قبل الإدارة. قد تتطلب بعض العمليات الاعتماد أولاً.'
-                        : 'تم إيقاف المنشأة من قبل الإدارة. لا يمكن تعديل البيانات أو استقبال الطلبات حتى إعادة تفعيلها.'}
-                </p>
+        <form onSubmit={handleSubmit} className="space-y-4 text-start">
+            {formError && (
+                <div
+                    role="alert"
+                    className="flex items-start gap-2.5 rounded-2xl border border-[var(--error)]/30 bg-[var(--error)]/10 px-4 py-3 text-xs font-semibold text-[var(--error-text)]"
+                >
+                    <AlertTriangle size={15} className="mt-0.5 shrink-0" />
+                    <span className="min-w-0 break-words">{formError}</span>
+                </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                    <label htmlFor="vendor-create-name" className="block text-xs font-bold text-[var(--text-secondary)] mb-1.5">
+                        اسم المطعم *
+                    </label>
+                    <input
+                        id="vendor-create-name"
+                        type="text"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        placeholder="مثال: مطعم البركة"
+                        maxLength={120}
+                        required
+                        disabled={submitting}
+                        className="w-full !py-2.5 !px-3.5 text-sm"
+                    />
+                </div>
+                <div>
+                    <label htmlFor="vendor-create-name-ar" className="block text-xs font-bold text-[var(--text-secondary)] mb-1.5">
+                        الاسم بالعربية (اختياري)
+                    </label>
+                    <input
+                        id="vendor-create-name-ar"
+                        type="text"
+                        value={nameAr}
+                        onChange={(e) => setNameAr(e.target.value)}
+                        placeholder="يُترك فارغاً إذا كان الاسم أعلاه بالعربية"
+                        maxLength={120}
+                        disabled={submitting}
+                        className="w-full !py-2.5 !px-3.5 text-sm"
+                    />
+                </div>
+                <div>
+                    <label htmlFor="vendor-create-cuisine" className="block text-xs font-bold text-[var(--text-secondary)] mb-1.5">
+                        نوع المطبخ
+                    </label>
+                    <input
+                        id="vendor-create-cuisine"
+                        type="text"
+                        value={cuisine}
+                        onChange={(e) => setCuisine(e.target.value)}
+                        placeholder="شاورما، بيتزا، برغر، مشاوي..."
+                        maxLength={80}
+                        disabled={submitting}
+                        className="w-full !py-2.5 !px-3.5 text-sm"
+                    />
+                </div>
+                <div>
+                    <label htmlFor="vendor-create-phone" className="block text-xs font-bold text-[var(--text-secondary)] mb-1.5">
+                        رقم هاتف المطعم
+                    </label>
+                    <input
+                        id="vendor-create-phone"
+                        type="tel"
+                        dir="ltr"
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        placeholder="0555 12 34 56"
+                        maxLength={30}
+                        disabled={submitting}
+                        className="w-full !py-2.5 !px-3.5 text-sm text-start"
+                    />
+                </div>
+                <div>
+                    <label htmlFor="vendor-create-wilaya" className="block text-xs font-bold text-[var(--text-secondary)] mb-1.5">
+                        الولاية
+                    </label>
+                    <input
+                        id="vendor-create-wilaya"
+                        type="text"
+                        value={wilaya}
+                        onChange={(e) => setWilaya(e.target.value)}
+                        placeholder="مثال: الجزائر، غرداية، وهران"
+                        maxLength={80}
+                        disabled={submitting}
+                        className="w-full !py-2.5 !px-3.5 text-sm"
+                    />
+                </div>
+                <div>
+                    <label htmlFor="vendor-create-hours" className="block text-xs font-bold text-[var(--text-secondary)] mb-1.5">
+                        ساعات العمل
+                    </label>
+                    <input
+                        id="vendor-create-hours"
+                        type="text"
+                        value={workingHours}
+                        onChange={(e) => setWorkingHours(e.target.value)}
+                        placeholder="10:00 - 23:00"
+                        maxLength={120}
+                        disabled={submitting}
+                        className="w-full !py-2.5 !px-3.5 text-sm"
+                    />
+                </div>
             </div>
-        </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="sm:col-span-2">
+                    <label htmlFor="vendor-create-address" className="block text-xs font-bold text-[var(--text-secondary)] mb-1.5">
+                        العنوان
+                    </label>
+                    <input
+                        id="vendor-create-address"
+                        type="text"
+                        value={address}
+                        onChange={(e) => setAddress(e.target.value)}
+                        placeholder="الحي والشارع ونقطة دلالة واضحة"
+                        maxLength={240}
+                        disabled={submitting}
+                        className="w-full !py-2.5 !px-3.5 text-sm"
+                    />
+                </div>
+                <div>
+                    <label htmlFor="vendor-create-pickup" className="block text-xs font-bold text-[var(--text-secondary)] mb-1.5">
+                        وقت التحضير (دقيقة)
+                    </label>
+                    <input
+                        id="vendor-create-pickup"
+                        type="number"
+                        min={1}
+                        max={240}
+                        value={pickupTime}
+                        onChange={(e) => setPickupTime(e.target.value)}
+                        disabled={submitting}
+                        className="w-full !py-2.5 !px-3.5 text-sm"
+                    />
+                </div>
+            </div>
+
+            <div>
+                <label htmlFor="vendor-create-desc" className="block text-xs font-bold text-[var(--text-secondary)] mb-1.5">
+                    وصف مختصر (اختياري)
+                </label>
+                <textarea
+                    id="vendor-create-desc"
+                    rows={2}
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="عرّف الزبائن بأبرز أطباقك..."
+                    maxLength={500}
+                    disabled={submitting}
+                    className="w-full !py-2.5 !px-3.5 text-sm resize-none"
+                />
+            </div>
+
+            <label className="flex items-center gap-2.5 text-xs font-bold text-[var(--text-primary)] cursor-pointer select-none">
+                <input
+                    type="checkbox"
+                    checked={deliveryEnabled}
+                    onChange={(e) => setDeliveryEnabled(e.target.checked)}
+                    disabled={submitting}
+                    className="h-4 w-4 rounded accent-[var(--primary)]"
+                />
+                تفعيل خدمة التوصيل (يمكن تعديل الرسوم والمناطق لاحقاً من صفحة التوصيل)
+            </label>
+
+            <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
+                سيتم إنشاء المطعم بحالة «بانتظار الاعتماد» لتتمكن من تجهيز قائمتك فوراً، وسيظهر للزبائن فور موافقة الإدارة.
+            </p>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+                {onCancel && (
+                    <button
+                        type="button"
+                        onClick={onCancel}
+                        disabled={submitting}
+                        className="btn-secondary px-5 py-2.5 text-xs font-bold disabled:opacity-50"
+                    >
+                        إلغاء
+                    </button>
+                )}
+                <button
+                    type="submit"
+                    disabled={submitting}
+                    className="btn-primary px-6 py-2.5 text-xs font-bold disabled:opacity-50"
+                >
+                    {submitting ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />}
+                    {submitting ? 'جارٍ التسجيل...' : submitLabel}
+                </button>
+            </div>
+        </form>
     )
 }
 
 function NoRestaurantState({ error }: { error?: string | null }) {
-    return (
-        <div className="card mx-auto flex max-w-lg flex-col items-center gap-3 p-8 text-center">
-            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[var(--primary-soft)] text-[var(--primary)]">
-                <Store size={26} />
-            </div>
-            <h1 className="text-xl font-bold font-drama">
-                {error ? 'تعذر تحميل المنشآت' : 'لا توجد منشأة مرتبطة بحسابك'}
-            </h1>
-            <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
-                {error
-                    ? error
-                    : 'لم نعثر على أي منشأة مسجلة لهذا الحساب. تواصل مع الإدارة لإضافة منشأتك أو تحقق من رابط المنشأة.'}
-            </p>
-            {error && (
+    if (error) {
+        return (
+            <div className="card mx-auto flex max-w-lg flex-col items-center gap-3 p-8 text-center">
+                <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[var(--error)]/10 text-[var(--error-text)]">
+                    <AlertTriangle size={26} />
+                </div>
+                <h1 className="text-xl font-bold font-drama">تعذر تحميل المنشآت</h1>
+                <p className="text-sm leading-relaxed text-[var(--text-secondary)]">{error}</p>
                 <button
                     type="button"
                     onClick={() => window.location.reload()}
@@ -224,7 +462,25 @@ function NoRestaurantState({ error }: { error?: string | null }) {
                     <RefreshCw size={15} />
                     إعادة المحاولة
                 </button>
-            )}
+            </div>
+        )
+    }
+
+    return (
+        <div className="card mx-auto max-w-2xl p-6 sm:p-8 space-y-6">
+            <div className="flex items-start gap-4">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[var(--primary-soft)] text-[var(--primary)]">
+                    <Store size={24} />
+                </div>
+                <div className="min-w-0">
+                    <h1 className="text-xl sm:text-2xl font-bold font-drama">سجّل مطعمك في JamEats</h1>
+                    <p className="mt-1 text-xs sm:text-sm leading-relaxed text-[var(--text-secondary)]">
+                        لا توجد منشأة مرتبطة بحسابك بعد. أدخل بيانات مطعمك أدناه لإنشائه والبدء في إعداد القائمة.
+                    </p>
+                </div>
+            </div>
+
+            <CreateVendorRestaurantForm onCreated={() => {}} />
         </div>
     )
 }
@@ -238,6 +494,16 @@ export default function VendorDashboard() {
     const [reloadKey, setReloadKey] = useState(0)
     const [statusBusy, setStatusBusy] = useState<'open' | 'panic' | null>(null)
     const [nowMs, setNowMs] = useState(0)
+    const [createModalOpen, setCreateModalOpen] = useState(false)
+
+    useEffect(() => {
+        if (!createModalOpen) return
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') setCreateModalOpen(false)
+        }
+        window.addEventListener('keydown', onKeyDown)
+        return () => window.removeEventListener('keydown', onKeyDown)
+    }, [createModalOpen])
 
     useEffect(() => {
         if (!selectionReady) return
@@ -440,6 +706,16 @@ export default function VendorDashboard() {
                 </div>
 
                 <div className="flex items-center gap-2">
+                    {vendorStatus === 'active' && (
+                        <button
+                            type="button"
+                            onClick={() => setCreateModalOpen(true)}
+                            className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface)] border border-[var(--border)] px-3.5 py-2.5 text-xs font-bold text-[var(--text-primary)] hover:border-[var(--primary)] hover:text-[var(--primary)] transition-colors"
+                        >
+                            <Plus size={15} />
+                            إضافة فرع
+                        </button>
+                    )}
                     <button
                         type="button"
                         onClick={retry}
@@ -467,7 +743,7 @@ export default function VendorDashboard() {
                 </div>
             </header>
 
-            <ModerationBanner restaurant={restaurant} />
+            <VendorModerationBanner restaurant={restaurant} />
 
             {error && (
                 <div
@@ -698,6 +974,43 @@ export default function VendorDashboard() {
                     </div>
                 )}
             </section>
+
+            {createModalOpen && (
+                <div
+                    className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
+                    onClick={() => setCreateModalOpen(false)}
+                >
+                    <div
+                        className="card w-full max-w-2xl max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-5"
+                        onClick={(e) => e.stopPropagation()}
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label="إضافة منشأة جديدة"
+                    >
+                        <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                                <h2 className="text-xl font-bold font-drama">إضافة فرع / منشأة جديدة</h2>
+                                <p className="text-xs text-[var(--text-secondary)] mt-1">
+                                    أدخل بيانات المنشأة الجديدة لإرسالها للاعتماد من قبل الإدارة.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setCreateModalOpen(false)}
+                                className="p-2 rounded-xl border border-[var(--border)] text-[var(--text-secondary)] shrink-0"
+                                aria-label="إغلاق"
+                            >
+                                <X size={16} />
+                            </button>
+                        </div>
+                        <CreateVendorRestaurantForm
+                            submitLabel="إضافة المنشأة"
+                            onCancel={() => setCreateModalOpen(false)}
+                            onCreated={() => setCreateModalOpen(false)}
+                        />
+                    </div>
+                </div>
+            )}
         </div>
     )
 }

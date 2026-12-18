@@ -293,6 +293,16 @@ body {
     background: rgba(20, 20, 26, 0.85);
   }
 
+  /* Bottom nav items: 44px hit tiles with a soft green active capsule */
+  .pill-nav-link:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+
+  .pill-nav-link[aria-current="page"] {
+    background-color: color-mix(in srgb, var(--primary) 8%, transparent);
+  }
+
   .safe-bottom {
     padding-bottom: max(env(safe-area-inset-bottom), 1rem);
   }
