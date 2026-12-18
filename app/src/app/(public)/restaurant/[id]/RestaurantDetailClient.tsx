@@ -10,9 +10,6 @@ import { ApiError, fetchRestaurantDetail } from '@/lib/api/client'
 import { useCartStore } from '@/lib/stores'
 import type { MenuItem, Restaurant } from '@/lib/types'
 
-const FALLBACK_IMAGE =
-  'https://lh3.googleusercontent.com/aida-public/AB6AXuBc0NFeB3GbETCo77KsiJAQhrfwKGKK4bz1Fu-0kD4LJqTy9jXcFmSJiTb372BNjrcyGNIDoIXhSQS549IwjLsIBP9lNwpJaANH2wjyUuetRVf8t9Xb_n0sSibI9VTM6XlR4ssehn-cq91FkA8TQgQ-BqkWziw_SJcfUPeqGp2ECyevOzRYiIPyNK9xnF3f1CUdGFAvDjbEiw98mCtnnFAyPgwSjZVLjxCibRkf7M1yYO3Oq2oBF1fBQgFJUYpqijtATUVLoRiOIwg'
-
 export default function RestaurantDetailClient() {
   const params = useParams<{ id?: string | string[] }>()
   const routeId = Array.isArray(params?.id) ? (params.id[0] ?? '') : (params?.id ?? '')
@@ -143,19 +140,31 @@ export default function RestaurantDetailClient() {
       ? menuItems
       : menuItems.filter((item) => item.category === selectedCategory)
   const restaurantUnavailable = restaurant.panic_mode || !restaurant.is_active
-  const heroImage = restaurant.cover_url || restaurant.image_url || FALLBACK_IMAGE
+  const heroImage = restaurant.cover_url || restaurant.image_url
 
   return (
     <div ref={containerRef} className="bg-[var(--background)] min-h-screen max-w-7xl mx-auto pb-28">
       <div>
         {/* Hero Section Cinematic */}
         <div className="relative h-[35vh] lg:h-[45vh] w-full overflow-hidden rounded-b-[3rem] shadow-[var(--shadow-lg)] bg-[#0D0D12]">
-          <Image
-            src={heroImage}
-            alt={restaurant.name}
-            fill
-            className="hero-img object-cover origin-center"
-          />
+          {heroImage ? (
+            <Image
+              src={heroImage}
+              alt={restaurant.name}
+              fill
+              className="hero-img object-cover origin-center"
+            />
+          ) : (
+            <div className="hero-img absolute inset-0 flex items-center justify-center bg-gradient-to-br from-[#1C1C24] via-[#14141A] to-[#0D0D12]">
+              <Image
+                src="/logo-mark.png"
+                alt={restaurant.name}
+                width={197}
+                height={240}
+                className="h-28 w-auto object-contain opacity-90"
+              />
+            </div>
+          )}
           <div className="absolute inset-0 bg-gradient-to-t from-[#0D0D12]/90 via-[#0D0D12]/40 to-transparent" />
 
           {/* Back button */}

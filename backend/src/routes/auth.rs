@@ -1,6 +1,6 @@
 use crate::auth::{
-    constant_time_eq, generate_otp, hash_otp, issue_token, normalize_dz_phone, read_env_text,
-    require_auth, sign_oauth_state, verify_oauth_state,
+    constant_time_eq, generate_otp, hash_otp, issue_token, issue_ws_ticket, normalize_dz_phone,
+    read_env_text, require_auth, sign_oauth_state, verify_oauth_state, WS_TICKET_TTL_SECS,
 };
 use crate::db::{get_db, js_i64, js_opt_str, js_str, now_iso, now_unix_secs};
 use crate::error::{json_ok, ApiError, ApiResult};
@@ -69,6 +69,12 @@ struct VerifyOtpResponse {
 #[derive(Debug, Serialize)]
 struct UserEnvelope {
     user: User,
+}
+
+#[derive(Debug, Serialize)]
+struct WsTicketResponse {
+    ticket: String,
+    expires_in_sec: i64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -521,6 +527,21 @@ pub async fn get_me(req: Request, ctx: RouteContext<Cors>) -> worker::Result<Res
 
 pub async fn update_me(mut req: Request, ctx: RouteContext<Cors>) -> worker::Result<Response> {
     match update_me_impl(&mut req, &ctx.env).await {
+        Ok(body) => json_ok(&body, 200, &ctx.data),
+        Err(err) => err.into_response(&ctx.data),
+    }
+}
+
+pub async fn ws_ticket(req: Request, ctx: RouteContext<Cors>) -> worker::Result<Response> {
+    let result: ApiResult<WsTicketResponse> = (|| {
+        let claims = require_auth(&req, &ctx.env)?;
+        let ticket = issue_ws_ticket(&claims.user_id, &claims.phone, &claims.role, &ctx.env)?;
+        Ok(WsTicketResponse {
+            ticket,
+            expires_in_sec: WS_TICKET_TTL_SECS,
+        })
+    })();
+    match result {
         Ok(body) => json_ok(&body, 200, &ctx.data),
         Err(err) => err.into_response(&ctx.data),
     }

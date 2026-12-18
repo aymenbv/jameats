@@ -7,6 +7,7 @@ import Image from 'next/image'
 import gsap from 'gsap'
 import { RestaurantCard } from '@/components'
 import { Search, History, SearchX, Compass, Sparkles, UtensilsCrossed, X, AlertTriangle } from 'lucide-react'
+import { getRestaurantHref } from '@/lib/api/client'
 import { useFuseSearch } from '@/hooks/useFuseSearch'
 
 type FilterType = 'all' | 'restaurants' | 'products'
@@ -72,7 +73,7 @@ export default function SearchPage() {
     const renderProducts = () => (
         <div className="grid grid-cols-1 gap-4 animate-stagger">
             {visibleProducts.map((product) => (
-                <Link key={product.id} href={`/restaurant/${product.restaurant_id}`} className="block">
+                <Link key={product.id} href={getRestaurantHref(product.restaurant_id)} className="block">
                     <div className="card p-3 flex gap-4 group transition-all duration-300 hover:shadow-[var(--shadow-md)] hover:border-[var(--primary-light)] border border-[var(--border)] bg-[var(--surface)] rounded-[1.5rem]">
                         {product.image_url ? (
                             <div className="relative w-20 h-20 rounded-[1.2rem] overflow-hidden shrink-0 border border-[var(--border)] shadow-sm">

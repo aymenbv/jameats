@@ -12,9 +12,9 @@ export default function OfflinePage() {
     };
 
     return (
-        <div className="min-h-screen flex flex-col items-center justify-center bg-gray-50 text-gray-900 px-4">
+        <div className="min-h-screen flex flex-col items-center justify-center bg-[var(--background)] text-[var(--text-primary)] px-4">
             <motion.div
-                className="max-w-md w-full flex flex-col items-center justify-center text-center space-y-8 bg-white/60 backdrop-blur-xl border border-white/40 p-10 rounded-3xl shadow-2xl"
+                className="max-w-md w-full flex flex-col items-center justify-center text-center space-y-8 bg-[var(--surface)]/85 backdrop-blur-xl border border-[var(--border)] p-10 rounded-3xl shadow-[var(--shadow-lg)]"
                 initial={{ opacity: 0, scale: 0.9, y: 30 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 transition={{ duration: 0.6, ease: "easeOut" }}
@@ -30,13 +30,13 @@ export default function OfflinePage() {
                         repeat: Infinity,
                         repeatType: "reverse",
                     }}
-                    className="relative inline-flex items-center justify-center p-6 rounded-full bg-red-50 text-red-500 shadow-inner"
+                    className="relative inline-flex items-center justify-center p-6 rounded-full bg-red-500/10 text-[var(--error)] shadow-inner"
                 >
                     <motion.div
                         initial={{ opacity: 0 }}
                         animate={{ opacity: [0.5, 1, 0.5] }}
                         transition={{ duration: 2, repeat: Infinity, ease: "linear" }}
-                        className="absolute inset-0 rounded-full border border-red-200"
+                        className="absolute inset-0 rounded-full border border-[var(--error)]/25"
                     />
                     <WifiOff size={48} strokeWidth={1.5} />
                 </motion.div>
@@ -47,7 +47,7 @@ export default function OfflinePage() {
                         initial={{ opacity: 0, y: 10 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ duration: 0.5, delay: 0.2 }}
-                        className="text-2xl sm:text-3xl font-bold tracking-tight text-gray-800"
+                        className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]"
                     >
                         عذراً، يبدو أنك فقدت الاتصال!
                     </motion.h1>
@@ -55,7 +55,7 @@ export default function OfflinePage() {
                         initial={{ opacity: 0, y: 10 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ duration: 0.5, delay: 0.3 }}
-                        className="text-gray-500 text-sm sm:text-base px-2"
+                        className="text-[var(--text-secondary)] text-sm sm:text-base px-2"
                     >
                         لا يمكننا الوصول إلى الخوادم في الوقت الحالي. يرجى التحقق من اتصالك بالإنترنت والمحاولة مرة أخرى.
                     </motion.p>
@@ -69,7 +69,7 @@ export default function OfflinePage() {
                     whileHover={{ scale: 1.05 }}
                     whileTap={{ scale: 0.95 }}
                     onClick={handleRetry}
-                    className="group relative flex items-center justify-center gap-2 w-full sm:w-auto overflow-hidden rounded-xl bg-gray-900 px-8 py-3.5 text-sm font-semibold text-white shadow-lg transition-all hover:bg-gray-800 hover:shadow-xl focus:outline-none focus:ring-2 focus:ring-gray-900 focus:ring-offset-2"
+                    className="group relative flex items-center justify-center gap-2 w-full sm:w-auto overflow-hidden rounded-xl bg-[var(--primary)] px-8 py-3.5 text-sm font-semibold text-white shadow-lg transition-all hover:bg-[var(--primary-dark)] hover:shadow-xl focus:outline-none focus:ring-2 focus:ring-[var(--primary)] focus:ring-offset-2 focus:ring-offset-[var(--background)]"
                 >
                     <span className="relative z-10">إعادة المحاولة</span>
                     <motion.div

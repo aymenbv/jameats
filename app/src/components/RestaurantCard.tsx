@@ -3,6 +3,7 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import { Star, Clock, Heart } from 'lucide-react'
+import { getRestaurantHref } from '@/lib/api/client'
 import type { Restaurant } from '@/lib/types'
 import { useFavoritesStore } from '@/lib/stores'
 
@@ -35,7 +36,7 @@ export function RestaurantCard({ restaurant }: RestaurantCardProps) {
 
     return (
         <div className="relative">
-            <Link href={`/restaurant/${id}`} className="block">
+            <Link href={getRestaurantHref(id)} className="block">
                 <div className="card group overflow-hidden bg-[var(--surface)] border border-[var(--border)] rounded-[2rem] transition-all duration-500 hover:shadow-[var(--shadow-lg)] hover:-translate-y-1">
                     {/* Image Area */}
                     <div className="relative h-[200px] w-full overflow-hidden rounded-[1.8rem] m-1">

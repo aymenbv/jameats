@@ -1,4 +1,4 @@
-use crate::auth::{require_auth, AuthClaims};
+use crate::auth::{require_auth, require_ws_auth, AuthClaims};
 use crate::db::{broadcast_order_event, get_db, now_iso};
 use crate::error::{json_ok, ApiError, ApiResult};
 use crate::models::{
@@ -610,7 +610,7 @@ pub async fn cancel_order(req: Request, ctx: RouteContext<Cors>) -> Result<Respo
 }
 
 async fn order_ws_inner(req: Request, ctx: &RouteContext<Cors>) -> ApiResult<Response> {
-    let claims = require_auth(&req, &ctx.env)?;
+    let claims = require_ws_auth(&req, &ctx.env)?;
     let order_id = ctx.param("id").cloned().unwrap_or_default();
     let db = get_db(&ctx.env)?;
 

@@ -11,9 +11,13 @@ type HmacSha256 = Hmac<Sha256>;
 
 /// Default JWT lifetime: 7 days.
 pub const TOKEN_TTL_SECS: i64 = 60 * 60 * 24 * 7;
+/// Default WebSocket ticket lifetime: 60 seconds.
+pub const WS_TICKET_TTL_SECS: i64 = 60;
 /// Default OAuth state lifetime: 10 minutes.
 pub const OAUTH_STATE_TTL_SECS: i64 = 60 * 10;
 
+const JWT_TYP: &str = "JWT";
+const WS_TICKET_TYP: &str = "WS_TICKET";
 const DEV_JWT_SECRET: &str = "jameats-dev-secret-change-in-prod";
 
 #[derive(Debug, Clone)]
@@ -102,6 +106,23 @@ pub fn verify_token(token: &str, env: &Env) -> ApiResult<AuthClaims> {
     verify_token_with_secret(token, &secret, now_unix_secs())
 }
 
+pub fn issue_ws_ticket(user_id: &str, phone: &str, role: &UserRole, env: &Env) -> ApiResult<String> {
+    let secret = jwt_secret(env)?;
+    issue_ws_ticket_with_secret(
+        user_id,
+        phone,
+        role,
+        &secret,
+        now_unix_secs(),
+        WS_TICKET_TTL_SECS,
+    )
+}
+
+pub fn verify_ws_ticket(ticket: &str, env: &Env) -> ApiResult<AuthClaims> {
+    let secret = jwt_secret(env)?;
+    verify_ws_ticket_with_secret(ticket, &secret, now_unix_secs())
+}
+
 pub fn sign_oauth_state(role: &UserRole, next: &str, env: &Env) -> ApiResult<String> {
     let secret = jwt_secret(env)?;
     let mut nonce_bytes = [0u8; 16];
@@ -178,13 +199,36 @@ fn issue_token_with_secret(
     now: i64,
     ttl_secs: i64,
 ) -> ApiResult<String> {
+    issue_signed_token_with_secret(user_id, phone, role, JWT_TYP, secret, now, ttl_secs)
+}
+
+fn issue_ws_ticket_with_secret(
+    user_id: &str,
+    phone: &str,
+    role: &UserRole,
+    secret: &str,
+    now: i64,
+    ttl_secs: i64,
+) -> ApiResult<String> {
+    issue_signed_token_with_secret(user_id, phone, role, WS_TICKET_TYP, secret, now, ttl_secs)
+}
+
+fn issue_signed_token_with_secret(
+    user_id: &str,
+    phone: &str,
+    role: &UserRole,
+    typ: &str,
+    secret: &str,
+    now: i64,
+    ttl_secs: i64,
+) -> ApiResult<String> {
     if user_id.is_empty() {
         return Err(ApiError::internal("Cannot issue token for an empty user id"));
     }
 
     let header = JwtHeader {
         alg: "HS256".to_string(),
-        typ: "JWT".to_string(),
+        typ: typ.to_string(),
     };
     let claims = JwtClaims {
         sub: user_id.to_string(),
@@ -213,6 +257,23 @@ fn issue_token_with_secret(
 }
 
 fn verify_token_with_secret(token: &str, secret: &str, now: i64) -> ApiResult<AuthClaims> {
+    verify_signed_token_with_secret(token, JWT_TYP, secret, now)
+}
+
+fn verify_ws_ticket_with_secret(
+    ticket: &str,
+    secret: &str,
+    now: i64,
+) -> ApiResult<AuthClaims> {
+    verify_signed_token_with_secret(ticket, WS_TICKET_TYP, secret, now)
+}
+
+fn verify_signed_token_with_secret(
+    token: &str,
+    expected_typ: &str,
+    secret: &str,
+    now: i64,
+) -> ApiResult<AuthClaims> {
     let mut parts = token.split('.');
     let (Some(header_part), Some(payload_part), Some(signature_part), None) =
         (parts.next(), parts.next(), parts.next(), parts.next())
@@ -225,8 +286,8 @@ fn verify_token_with_secret(token: &str, secret: &str, now: i64) -> ApiResult<Au
         .map_err(|_| ApiError::unauthorized("Invalid token header encoding"))?;
     let header: JwtHeader = serde_json::from_slice(&header_bytes)
         .map_err(|_| ApiError::unauthorized("Invalid token header"))?;
-    if header.alg != "HS256" || header.typ != "JWT" {
-        return Err(ApiError::unauthorized("Unsupported token algorithm"));
+    if header.alg != "HS256" || header.typ != expected_typ {
+        return Err(ApiError::unauthorized("Unsupported token algorithm or type"));
     }
 
     let signature = URL_SAFE_NO_PAD
@@ -325,7 +386,7 @@ pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
-pub fn extract_bearer_or_query_token(req: &Request) -> Option<String> {
+pub fn extract_bearer_token(req: &Request) -> Option<String> {
     if let Ok(Some(auth)) = req.headers().get("Authorization") {
         if let Some(token) = auth.strip_prefix("Bearer ").or_else(|| auth.strip_prefix("bearer ")) {
             let trimmed = token.trim();
@@ -334,9 +395,13 @@ pub fn extract_bearer_or_query_token(req: &Request) -> Option<String> {
             }
         }
     }
+    None
+}
+
+pub fn extract_ws_ticket(req: &Request) -> Option<String> {
     if let Ok(url) = req.url() {
         for (k, v) in url.query_pairs() {
-            if k == "token" && !v.is_empty() {
+            if k == "ticket" && !v.is_empty() {
                 return Some(v.into_owned());
             }
         }
@@ -345,13 +410,30 @@ pub fn extract_bearer_or_query_token(req: &Request) -> Option<String> {
 }
 
 pub fn require_auth(req: &Request, env: &Env) -> ApiResult<AuthClaims> {
-    let token = extract_bearer_or_query_token(req)
+    let token = extract_bearer_token(req)
         .ok_or_else(|| ApiError::unauthorized("Missing authentication token"))?;
     verify_token(&token, env)
 }
 
+pub fn require_ws_auth(req: &Request, env: &Env) -> ApiResult<AuthClaims> {
+    if let Some(token) = extract_bearer_token(req) {
+        return verify_token(&token, env);
+    }
+    let ticket = extract_ws_ticket(req)
+        .ok_or_else(|| ApiError::unauthorized("Missing WebSocket ticket"))?;
+    verify_ws_ticket(&ticket, env)
+}
+
 pub fn require_role(req: &Request, env: &Env, allowed: &[UserRole]) -> ApiResult<AuthClaims> {
     let claims = require_auth(req, env)?;
+    if !allowed.contains(&claims.role) {
+        return Err(ApiError::forbidden("Insufficient permissions for this resource"));
+    }
+    Ok(claims)
+}
+
+pub fn require_ws_role(req: &Request, env: &Env, allowed: &[UserRole]) -> ApiResult<AuthClaims> {
+    let claims = require_ws_auth(req, env)?;
     if !allowed.contains(&claims.role) {
         return Err(ApiError::forbidden("Insufficient permissions for this resource"));
     }
@@ -522,5 +604,48 @@ mod tests {
         let err = verify_oauth_state_with_secret(&state, TEST_SECRET, now + 600)
             .expect_err("expired state must fail");
         assert_eq!(err.status, 400);
+    }
+
+    #[test]
+    fn ws_ticket_round_trip_and_type_isolation() {
+        let now = 1_700_000_000_i64;
+        let ticket = issue_ws_ticket_with_secret(
+            "user-ws-1",
+            "+213555123456",
+            &UserRole::Vendor,
+            TEST_SECRET,
+            now,
+            WS_TICKET_TTL_SECS,
+        )
+        .expect("ws ticket should be issued");
+
+        let claims = verify_ws_ticket_with_secret(&ticket, TEST_SECRET, now + 59)
+            .expect("ws ticket must verify before expiry");
+        assert_eq!(claims.user_id, "user-ws-1");
+        assert_eq!(claims.role, UserRole::Vendor);
+
+        // Short-lived WS tickets must be rejected by regular Bearer JWT verification.
+        let rest_err = verify_token_with_secret(&ticket, TEST_SECRET, now + 10)
+            .expect_err("ws ticket must not work as REST JWT");
+        assert_eq!(rest_err.status, 401);
+
+        // Long-lived session JWTs must be rejected by WS ticket verification.
+        let jwt = issue_token_with_secret(
+            "user-ws-1",
+            "+213555123456",
+            &UserRole::Vendor,
+            TEST_SECRET,
+            now,
+            TOKEN_TTL_SECS,
+        )
+        .expect("jwt should issue");
+        let ws_err = verify_ws_ticket_with_secret(&jwt, TEST_SECRET, now + 10)
+            .expect_err("session JWT must not work as query ws ticket");
+        assert_eq!(ws_err.status, 401);
+
+        // Expired ticket boundary
+        let exp_err = verify_ws_ticket_with_secret(&ticket, TEST_SECRET, now + WS_TICKET_TTL_SECS)
+            .expect_err("expired ws ticket must fail");
+        assert_eq!(exp_err.status, 401);
     }
 }

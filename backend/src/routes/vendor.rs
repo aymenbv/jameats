@@ -359,14 +359,18 @@ async fn resolve_vendor_restaurant(
     db: &D1Database,
     claims: &AuthClaims,
 ) -> ApiResult<Restaurant> {
-    if claims.role == UserRole::Admin {
-        if let Some(restaurant_id) = query_param(req, "restaurant_id") {
-            let restaurant_id = restaurant_id.trim();
-            if !restaurant_id.is_empty() {
-                return load_restaurant_by_id(db, restaurant_id)
-                    .await?
-                    .ok_or_else(|| ApiError::not_found("Restaurant not found"));
+    if let Some(restaurant_id) = query_param(req, "restaurant_id") {
+        let restaurant_id = restaurant_id.trim();
+        if !restaurant_id.is_empty() {
+            let restaurant = load_restaurant_by_id(db, restaurant_id)
+                .await?
+                .ok_or_else(|| ApiError::not_found("Restaurant not found"))?;
+            if claims.role == UserRole::Admin || restaurant.owner_id == claims.user_id {
+                return Ok(restaurant);
             }
+            return Err(ApiError::forbidden(
+                "You do not have access to this restaurant",
+            ));
         }
     }
 
@@ -573,7 +577,7 @@ pub async fn kitchen_ws(mut req: Request, ctx: RouteContext<Cors>) -> Result<Res
 }
 
 async fn handle_kitchen_ws(req: &mut Request, ctx: &RouteContext<Cors>) -> ApiResult<Response> {
-    let claims = vendor_claims(req, &ctx.env)?;
+    let claims = auth::require_ws_role(req, &ctx.env, &[UserRole::Vendor, UserRole::Admin])?;
     let db = db::get_db(&ctx.env)?;
     let restaurant = resolve_vendor_restaurant(req, &db, &claims).await?;
 

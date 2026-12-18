@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import Image from 'next/image'
 import { useRouter } from 'next/navigation'
 import { Timer, ArrowLeft } from 'lucide-react'
+import { getRestaurantHref } from '@/lib/api/client'
 import type { FlashDeal } from '@/lib/types'
 
 interface FlashDealCardProps {
@@ -121,7 +122,7 @@ export function FlashDealsCarousel({ deals, onViewAll }: FlashDealsCarouselProps
                     <FlashDealCard
                         key={deal.id}
                         deal={deal}
-                        onClick={() => router.push(`/restaurant/${deal.restaurant_id}`)}
+                        onClick={() => router.push(getRestaurantHref(deal.restaurant_id))}
                     />
                 ))}
             </div>

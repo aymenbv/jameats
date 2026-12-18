@@ -125,6 +125,21 @@ export interface AuthProvidersResponse {
     google: boolean
 }
 
+const STATIC_RESTAURANT_IDS = new Set([
+    'rest-shami-1',
+    'rest-burger-2',
+    'rest-pizza-3',
+    'rest-sushi-4',
+    'rest-coffee-5',
+])
+
+export function getRestaurantHref(restaurantId: string): string {
+    if (STATIC_RESTAURANT_IDS.has(restaurantId)) {
+        return `/restaurant/${restaurantId}`
+    }
+    return `/restaurant/_?id=${encodeURIComponent(restaurantId)}`
+}
+
 export function fetchAuthProviders() {
     return request<AuthProvidersResponse>('/api/auth/providers')
 }
@@ -437,6 +452,17 @@ export function updateAdminSettings(payload: Partial<PlatformSettings>) {
 // Real-Time WebSocket / Polling Helper
 // ============================================================
 
+export interface WsTicketResponse {
+    ticket: string
+    expires_in_sec: number
+}
+
+export function createWsTicket() {
+    return request<WsTicketResponse>('/api/auth/ws-ticket', {
+        method: 'POST',
+    })
+}
+
 export function subscribeOrderEvents(
     channel: { kind: 'order'; id: string } | { kind: 'kitchen'; restaurantId: string },
     onEvent: (event: OrderEvent) => void,
@@ -447,11 +473,6 @@ export function subscribeOrderEvents(
     const base = getApiBaseUrl()
     const wsBase = base.replace(/^http/i, 'ws')
     const token = getStoredToken()
-    const qs = token ? `?token=${encodeURIComponent(token)}` : ''
-    const path =
-        channel.kind === 'order'
-            ? `/api/orders/${encodeURIComponent(channel.id)}/ws${qs}`
-            : `/api/vendor/kitchen/ws${qs}`
 
     let closed = false
     let ws: WebSocket | null = null
@@ -464,23 +485,44 @@ export function subscribeOrderEvents(
         }, 5000)
     }
 
-    try {
-        ws = new WebSocket(`${wsBase}${path}`)
-        ws.onmessage = (msg) => {
-            try {
-                const parsed = JSON.parse(msg.data) as OrderEvent
-                onEvent(parsed)
-            } catch {
-                // Ignore malformed keepalive frames
-            }
-        }
-        ws.onerror = () => startPollingFallback()
-        ws.onclose = () => {
-            if (!closed) startPollingFallback()
-        }
-    } catch {
+    if (!token) {
         startPollingFallback()
+        return () => {
+            closed = true
+            if (pollTimer) clearInterval(pollTimer)
+        }
     }
+
+    void (async () => {
+        try {
+            const { ticket } = await createWsTicket()
+            if (closed) return
+            const params = new URLSearchParams({ ticket })
+            if (channel.kind === 'kitchen' && channel.restaurantId) {
+                params.set('restaurant_id', channel.restaurantId)
+            }
+            const path =
+                channel.kind === 'order'
+                    ? `/api/orders/${encodeURIComponent(channel.id)}/ws?${params.toString()}`
+                    : `/api/vendor/kitchen/ws?${params.toString()}`
+
+            ws = new WebSocket(`${wsBase}${path}`)
+            ws.onmessage = (msg) => {
+                try {
+                    const parsed = JSON.parse(msg.data) as OrderEvent
+                    onEvent(parsed)
+                } catch {
+                    // Ignore malformed keepalive frames
+                }
+            }
+            ws.onerror = () => startPollingFallback()
+            ws.onclose = () => {
+                if (!closed) startPollingFallback()
+            }
+        } catch {
+            startPollingFallback()
+        }
+    })()
 
     return () => {
         closed = true

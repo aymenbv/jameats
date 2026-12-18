@@ -51,6 +51,7 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         .post_async("/api/auth/otp/verify", routes::auth::verify_otp)
         .get_async("/api/auth/me", routes::auth::get_me)
         .patch_async("/api/auth/me", routes::auth::update_me)
+        .post_async("/api/auth/ws-ticket", routes::auth::ws_ticket)
         // Public Catalog & Search
         .get_async("/api/restaurants", routes::public::list_restaurants)
         .get_async("/api/restaurants/:id", routes::public::get_restaurant)

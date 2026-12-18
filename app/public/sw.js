@@ -8,7 +8,7 @@
  *  - Cross-origin requests (images, APIs) are never intercepted.
  */
 
-const CACHE_VERSION = 'jameats-v3';
+const CACHE_VERSION = 'jameats-v4';
 const SHELL_URLS = ['/', '/offline', '/manifest.json'];
 const OFFLINE_URL = '/offline';
 
@@ -43,6 +43,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/')) return;
 
   // App navigations: network first, fall back to cache, then offline page.
   if (request.mode === 'navigate') {

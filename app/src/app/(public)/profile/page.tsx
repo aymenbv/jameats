@@ -9,8 +9,7 @@ import { History, LogOut, Moon, Sun, Pencil, Check, X, Store, Shield, Loader2, A
 import { ApiError, fetchMe, setStoredToken, updateProfile } from '@/lib/api/client'
 import { useOrderTrackingStore, useThemeStore, useUserStore } from '@/lib/stores'
 
-const DEFAULT_AVATAR =
-    'https://lh3.googleusercontent.com/aida-public/AB6AXuB3cr5_S0Wace9t22s3APWNdMPpF-ElpWEy666hqyq3mY-8vE4dLmVXiPVknp7_UPs4HwoOIA9xJRTKSnsXJwC2kwzhpXhzXWjzjMKHa1FO4Jmx1vTwjUqs9LBdSulRFm0SySujXGBSqogFK5LW94OILmWIhFmrTkfTMAHiXAMq_2h_bZ3_8TJz7PpYEhOIv5R4xtPlxiBAaG3WBWZ-WYW41-DI32Hg_w6-b0JF-68vIBLD0FgI9prGFjXnyYDp__UgWBa97-cu8t0'
+const DEFAULT_AVATAR = '/icons/icon-192x192.png'
 
 export default function ProfilePage() {
     const router = useRouter()

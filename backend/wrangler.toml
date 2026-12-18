@@ -7,7 +7,7 @@ command = "worker-build --release"
 
 [vars]
 ENVIRONMENT = "production"
-ALLOWED_ORIGINS = "*"
+ALLOWED_ORIGINS = "https://jameats-backend.aymen-smokr.workers.dev"
 ALLOW_DEV_OTP = "false"
 
 [[d1_databases]]
