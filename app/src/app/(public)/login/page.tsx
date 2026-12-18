@@ -1,5 +1,6 @@
 'use client'
 
+import Image from 'next/image'
 import { useRouter } from 'next/navigation'
 import { useState, useRef, useEffect } from 'react'
 import gsap from 'gsap'
@@ -183,12 +184,16 @@ export default function LoginPage() {
             {/* Main */}
             <div className="flex-1 flex flex-col items-center justify-center px-8 pt-12 max-w-md mx-auto w-full">
                 {/* Logo Cinematic Entrance */}
-                <div className="animate-item w-24 h-24 bg-[var(--text-primary)] rounded-[2rem] flex flex-col items-center justify-center mb-8 shadow-[var(--shadow-lg)] relative overflow-hidden group">
-                    <div className="absolute inset-0 bg-gradient-to-tr from-[var(--primary)] via-transparent to-transparent opacity-50" />
-                    <span className="text-4xl font-black text-[var(--background)] font-drama italic z-10">JE</span>
-                </div>
+                <h1 className="animate-item w-36 h-36 bg-[#FAF8F5] rounded-[2rem] flex items-center justify-center mb-5 shadow-[var(--shadow-lg)] border border-black/5 relative overflow-hidden">
+                    <Image
+                        src="/logo.png"
+                        alt="JamEats"
+                        width={276}
+                        height={300}
+                        className="h-28 w-auto object-contain"
+                    />
+                </h1>
 
-                <h1 className="animate-item text-4xl font-bold mb-2 font-drama tracking-tight">JamEats</h1>
                 <p className="animate-item text-[var(--text-muted)] text-sm font-medium text-center mb-12 uppercase">
                     بوابة التذوق الفاخر
                 </p>

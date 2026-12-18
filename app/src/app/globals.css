@@ -16,7 +16,7 @@
   /* Text Colors */
   --text-primary: #0D0D12;
   --text-secondary: #52525b;
-  --text-muted: #71717a;
+  --text-muted: #62626c;
 
   /* Border & Divider */
   --border: rgba(13, 13, 18, 0.08);
@@ -213,29 +213,31 @@ body {
 }
 
 /* ====== Inputs & Forms ====== */
-input,
-textarea,
-select {
-  background: var(--surface);
-  color: var(--text-primary);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: 1rem 1.25rem;
-  transition: all 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94);
-}
+@layer base {
+  input,
+  textarea,
+  select {
+    background: var(--surface);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 1rem 1.25rem;
+    transition: all 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  }
 
-input::placeholder,
-textarea::placeholder {
-  color: var(--text-muted);
-}
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--text-muted);
+  }
 
-input:focus,
-textarea:focus,
-select:focus {
-  border-color: var(--primary);
-  outline: none;
-  box-shadow: 0 0 0 4px var(--primary-soft);
-  transform: scale(1.01);
+  input:focus,
+  textarea:focus,
+  select:focus {
+    border-color: var(--primary);
+    outline: none;
+    box-shadow: 0 0 0 4px var(--primary-soft);
+    transform: scale(1.01);
+  }
 }
 
 /* ====== Link Hover ====== */

@@ -1,5 +1,6 @@
 'use client'
 
+import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
@@ -10,7 +11,6 @@ import {
     Loader2,
     LogOut,
     Settings,
-    ShieldAlert,
     Store,
     Users,
 } from 'lucide-react'
@@ -99,9 +99,13 @@ export default function AdminLayout({
             <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur">
                 <div className="mx-auto max-w-7xl px-4 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
                     <Link href="/admin" className="flex items-center gap-2.5">
-                        <span className="w-9 h-9 rounded-xl bg-[var(--primary)] text-white flex items-center justify-center">
-                            <ShieldAlert size={18} />
-                        </span>
+                        <Image
+                            src="/logo-mark.png"
+                            alt=""
+                            width={197}
+                            height={240}
+                            className="h-9 w-auto object-contain"
+                        />
                         <div>
                             <p className="text-lg font-black leading-none font-drama text-[var(--primary)]">JamEats</p>
                             <p className="text-[10px] font-bold uppercase tracking-widest text-[var(--text-muted)]">لوحة الإدارة العليا</p>

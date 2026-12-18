@@ -8,7 +8,7 @@
  *  - Cross-origin requests (images, APIs) are never intercepted.
  */
 
-const CACHE_VERSION = 'jameats-v2';
+const CACHE_VERSION = 'jameats-v3';
 const SHELL_URLS = ['/', '/offline', '/manifest.json'];
 const OFFLINE_URL = '/offline';
 

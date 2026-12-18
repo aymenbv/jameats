@@ -37,10 +37,21 @@ export function Header({
                 )}
             </Link>
 
-            {/* Logo */}
-            <div className="flex flex-col items-center">
+            {/* Brand */}
+            <Link
+                href="/"
+                aria-label="JamEats — الصفحة الرئيسية"
+                className="flex items-center gap-2"
+            >
+                <Image
+                    src="/logo-mark.png"
+                    alt=""
+                    width={197}
+                    height={240}
+                    className="h-10 w-auto object-contain sm:h-11"
+                />
                 <span className="text-xl font-bold font-drama italic tracking-tight text-[var(--text-primary)]">JamEats</span>
-            </div>
+            </Link>
 
             {/* Notifications */}
             <Link
