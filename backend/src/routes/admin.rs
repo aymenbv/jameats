@@ -1,10 +1,15 @@
-use crate::auth;
-use crate::db::{get_db, now_iso};
+use crate::db::{
+    get_db, iso_from_millis, js_f64, js_i64, js_opt_bool_i64 as opt_bool_i64,
+    js_opt_f64 as opt_f64, js_opt_i64 as opt_i64, js_opt_str as opt_str, js_str,
+    millis_from_iso, months_to_millis, now_iso, query_param,
+};
+#[cfg(test)]
+use crate::db::MILLIS_PER_DAY;
 use crate::error::{json_ok, ApiError, ApiResult};
 use crate::models::{PlatformSettings, UserRole};
-use serde::{Deserialize, Serialize};
+use crate::routes::helpers::{parse_json, require_admin, respond};
+use serde::Deserialize;
 use serde_json::{json, Value};
-use wasm_bindgen::JsValue;
 use worker::{Cors, D1Database, D1PreparedStatement, Request, Response, Result, RouteContext};
 
 // ---------------------------------------------------------------------------------------------
@@ -20,89 +25,6 @@ const SUBSCRIPTION_SELECT: &str = "SELECT s.id, s.restaurant_id, r.name AS resta
 const REFERRAL_SELECT: &str = "SELECT r.id, r.referrer_id, u1.name AS referrer_name, u1.phone AS referrer_phone, r.referrer_role, r.referred_id, u2.name AS referred_name, u2.phone AS referred_phone, r.reward_type, r.reward_label, r.status, r.reward_claimed_at, r.created_at FROM referrals r LEFT JOIN users u1 ON u1.id = r.referrer_id LEFT JOIN users u2 ON u2.id = r.referred_id";
 
 const SETTINGS_SELECT: &str = "SELECT default_commission_rate, pro_plan_price_da, customer_referral_reward_da, vendor_referral_free_months, maintenance_mode, support_phone, updated_at FROM platform_settings WHERE id = 'default'";
-
-// ---------------------------------------------------------------------------------------------
-// Bind / parse helpers
-// ---------------------------------------------------------------------------------------------
-
-fn js_str(value: &str) -> JsValue {
-    JsValue::from_str(value)
-}
-
-fn js_i64(value: i64) -> JsValue {
-    JsValue::from_f64(value as f64)
-}
-
-fn js_f64(value: f64) -> JsValue {
-    JsValue::from_f64(value)
-}
-
-fn opt_i64(value: Option<i64>) -> JsValue {
-    value.map(js_i64).unwrap_or_else(JsValue::null)
-}
-
-fn opt_f64(value: Option<f64>) -> JsValue {
-    value.map(js_f64).unwrap_or_else(JsValue::null)
-}
-
-fn opt_bool_i64(value: Option<bool>) -> JsValue {
-    value
-        .map(|b| js_i64(if b { 1 } else { 0 }))
-        .unwrap_or_else(JsValue::null)
-}
-
-fn opt_str(value: Option<&str>) -> JsValue {
-    value.map(js_str).unwrap_or_else(JsValue::null)
-}
-
-fn query_param(req: &Request, key: &str) -> Option<String> {
-    let url = req.url().ok()?;
-    url.query_pairs()
-        .find(|(k, _)| k.as_ref() == key)
-        .map(|(_, v)| v.into_owned())
-}
-
-fn respond<T: Serialize>(result: ApiResult<T>, cors: &Cors, status: u16) -> Result<Response> {
-    match result {
-        Ok(data) => json_ok(&data, status, cors),
-        Err(err) => err.into_response(cors),
-    }
-}
-
-fn require_admin(req: &Request, ctx: &RouteContext<Cors>) -> ApiResult<()> {
-    auth::require_role(req, &ctx.env, &[UserRole::Admin]).map(|_| ())
-}
-
-// ---------------------------------------------------------------------------------------------
-// Date helpers
-// ---------------------------------------------------------------------------------------------
-
-const MILLIS_PER_DAY: u64 = 86_400_000;
-
-fn months_to_millis(months: i64) -> u64 {
-    if months <= 0 {
-        0
-    } else {
-        (months as u64) * 30 * MILLIS_PER_DAY
-    }
-}
-
-fn iso_from_millis(ms: u64) -> String {
-    let date = worker::js_sys::Date::new(&JsValue::from_f64(ms as f64));
-    date.to_iso_string()
-        .as_string()
-        .unwrap_or_else(|| "1970-01-01T00:00:00.000Z".to_string())
-}
-
-fn millis_from_iso(iso: &str) -> Option<u64> {
-    let date = worker::js_sys::Date::new(&JsValue::from_str(iso));
-    let millis = date.get_time();
-    if millis.is_finite() && millis > 0.0 {
-        Some(millis as u64)
-    } else {
-        None
-    }
-}
 
 // ---------------------------------------------------------------------------------------------
 // D1 row types
@@ -681,10 +603,7 @@ async fn update_vendor_inner(req: &mut Request, ctx: &RouteContext<Cors>) -> Api
         .param("id")
         .cloned()
         .ok_or_else(|| ApiError::bad_request("MISSING_ID", "Missing restaurant id"))?;
-    let payload: UpdateVendorRequest = req
-        .json()
-        .await
-        .map_err(|e| ApiError::bad_request("INVALID_JSON", e.to_string()))?;
+    let payload: UpdateVendorRequest = parse_json(req).await?;
 
     let mut is_active = payload.is_active;
     let mut is_verified = payload.is_verified;
@@ -906,10 +825,7 @@ async fn create_subscription_inner(
     req: &mut Request,
     ctx: &RouteContext<Cors>,
 ) -> ApiResult<Value> {
-    let payload: CreateSubscriptionRequest = req
-        .json()
-        .await
-        .map_err(|e| ApiError::bad_request("INVALID_JSON", e.to_string()))?;
+    let payload: CreateSubscriptionRequest = parse_json(req).await?;
 
     let tier = payload.tier.trim().to_lowercase();
     if tier != "pro" && tier != "free" {
@@ -1222,10 +1138,7 @@ async fn update_settings_inner(
     req: &mut Request,
     ctx: &RouteContext<Cors>,
 ) -> ApiResult<PlatformSettings> {
-    let payload: UpdateSettingsRequest = req
-        .json()
-        .await
-        .map_err(|e| ApiError::bad_request("INVALID_JSON", e.to_string()))?;
+    let payload: UpdateSettingsRequest = parse_json(req).await?;
 
     let no_fields = payload.default_commission_rate.is_none()
         && payload.pro_plan_price_da.is_none()

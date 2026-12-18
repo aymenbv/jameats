@@ -1,9 +1,8 @@
 use crate::auth::{constant_time_eq, read_env_text, require_role};
-use crate::db::{get_db, js_f64, js_i64, js_opt_i64, js_str, now_iso};
+use crate::db::{get_db, iso_plus_secs, js_f64, js_i64, js_opt_i64, js_str, now_iso};
 use crate::error::{json_ok, ApiError, ApiResult};
 use crate::models::UserRole;
 use serde::{Deserialize, Serialize};
-use wasm_bindgen::JsValue;
 use worker::{Cors, D1Database, D1PreparedStatement, Env, Request, Response, RouteContext};
 
 #[derive(Debug, Deserialize)]
@@ -355,15 +354,6 @@ const SEED_ORDERS: &[SeedOrder] = &[
         delivery_notes: "بدون بصل",
     },
 ];
-
-fn iso_plus_secs(base_millis: f64, secs: i64) -> String {
-    let date = worker::js_sys::Date::new(&JsValue::from_f64(
-        base_millis + (secs as f64) * 1000.0,
-    ));
-    date.to_iso_string()
-        .as_string()
-        .unwrap_or_else(|| "1970-01-01T00:00:00.000Z".to_string())
-}
 
 async fn is_seed_authorized(req: &Request, env: &Env, db: &D1Database) -> ApiResult<bool> {
     if require_role(req, env, &[UserRole::Admin]).is_ok() {

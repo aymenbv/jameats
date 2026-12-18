@@ -1,55 +1,24 @@
 use crate::auth::{self, AuthClaims};
-use crate::db;
+use crate::db::{self, forward_order_hub_ws, iso_from_millis_f64 as iso_from_millis, js_i64, query_param};
 use crate::error::{json_ok, ApiError, ApiResult};
 use crate::models::{
-    DeliveryLocation, DeliveryZone, MenuItem, Order, OrderEvent, OrderItem, OrderStatus,
-    PayoutRequest, Restaurant, Subscription, UserRole,
+    DeliveryZone, MenuItem, OrderEvent, OrderStatus, PayoutRequest, Restaurant, Subscription,
+    UserRole,
+};
+use crate::routes::helpers::{
+    finish, parse_json as parse_json_body, MenuItemRow, OrderRow, RestaurantRow,
 };
 use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 use worker::wasm_bindgen::JsValue;
-use worker::{
-    Cors, D1Database, D1PreparedStatement, Env, Headers, Method, Request, RequestInit, Response,
-    Result, RouteContext,
-};
+use worker::{Cors, D1Database, D1PreparedStatement, Env, Request, Response, Result, RouteContext};
 
 const ORDER_SELECT: &str = "SELECT o.*, u.name AS customer_name, u.phone AS customer_phone \
      FROM orders o LEFT JOIN users u ON u.id = o.customer_id";
 
-fn finish(result: ApiResult<Response>, cors: &Cors) -> Result<Response> {
-    match result {
-        Ok(response) => Ok(response),
-        Err(err) => err.into_response(cors),
-    }
-}
-
-fn query_param(req: &Request, key: &str) -> Option<String> {
-    let url = req.url().ok()?;
-    for (k, v) in url.query_pairs() {
-        if k.as_ref() == key {
-            return Some(v.into_owned());
-        }
-    }
-    None
-}
-
 fn vendor_claims(req: &Request, env: &Env) -> ApiResult<AuthClaims> {
     auth::require_role(req, env, &[UserRole::Vendor, UserRole::Admin])
-}
-
-async fn parse_json_body<T: serde::de::DeserializeOwned>(req: &mut Request) -> ApiResult<T> {
-    let text = req
-        .text()
-        .await
-        .map_err(|e| ApiError::bad_request("INVALID_JSON", e.to_string()))?;
-    if text.trim().is_empty() {
-        return Err(ApiError::bad_request(
-            "INVALID_JSON",
-            "Request body is required",
-        ));
-    }
-    serde_json::from_str::<T>(&text).map_err(ApiError::from)
 }
 
 fn deserialize_double_option<'de, D, T>(
@@ -60,17 +29,6 @@ where
     T: Deserialize<'de>,
 {
     Option::<T>::deserialize(deserializer).map(Some)
-}
-
-fn iso_from_millis(millis: f64) -> String {
-    let date = worker::js_sys::Date::new(&JsValue::from_f64(millis));
-    date.to_iso_string()
-        .as_string()
-        .unwrap_or_else(|| "1970-01-01T00:00:00.000Z".to_string())
-}
-
-fn js_i64(value: i64) -> JsValue {
-    JsValue::from_f64(value as f64)
 }
 
 fn validate_non_empty(value: &str, code: &'static str, field: &str) -> ApiResult<String> {
@@ -130,195 +88,6 @@ fn validate_status_transition(current: &OrderStatus, next: &OrderStatus) -> ApiR
 // ============================================================
 
 #[derive(Debug, Deserialize)]
-struct RestaurantRow {
-    id: String,
-    owner_id: String,
-    name: String,
-    name_ar: Option<String>,
-    username: String,
-    description: Option<String>,
-    cuisine: Option<String>,
-    image_url: Option<String>,
-    cover_url: Option<String>,
-    phone: Option<String>,
-    address: Option<String>,
-    wilaya: Option<String>,
-    latitude: Option<f64>,
-    longitude: Option<f64>,
-    working_hours: Option<String>,
-    is_active: i64,
-    is_verified: i64,
-    delivery_enabled: i64,
-    delivery_radius_km: f64,
-    delivery_price_da: i64,
-    free_delivery_min_da: Option<i64>,
-    delivery_zones: String,
-    panic_mode: i64,
-    panic_until: Option<String>,
-    commission_rate: f64,
-    subscription_tier: String,
-    rating: f64,
-    review_count: i64,
-    pickup_time: i64,
-    price_level: i64,
-    created_at: String,
-    updated_at: String,
-}
-
-impl RestaurantRow {
-    fn into_model(self) -> Restaurant {
-        let delivery_zones =
-            serde_json::from_str::<Vec<DeliveryZone>>(&self.delivery_zones).unwrap_or_default();
-        Restaurant {
-            id: self.id,
-            owner_id: self.owner_id,
-            name: self.name,
-            name_ar: self.name_ar,
-            username: self.username,
-            description: self.description,
-            cuisine: self.cuisine,
-            image_url: self.image_url,
-            cover_url: self.cover_url,
-            phone: self.phone,
-            address: self.address,
-            wilaya: self.wilaya,
-            latitude: self.latitude,
-            longitude: self.longitude,
-            working_hours: self.working_hours,
-            is_active: self.is_active != 0,
-            is_verified: self.is_verified != 0,
-            delivery_enabled: self.delivery_enabled != 0,
-            delivery_radius_km: self.delivery_radius_km,
-            delivery_price_da: self.delivery_price_da,
-            free_delivery_min_da: self.free_delivery_min_da,
-            delivery_zones: Some(delivery_zones),
-            panic_mode: self.panic_mode != 0,
-            panic_until: self.panic_until,
-            commission_rate: self.commission_rate,
-            subscription_tier: Some(self.subscription_tier),
-            rating: Some(self.rating),
-            review_count: Some(self.review_count),
-            pickup_time: Some(self.pickup_time),
-            price_level: Some(self.price_level),
-            created_at: self.created_at,
-            updated_at: Some(self.updated_at),
-        }
-    }
-}
-
-#[derive(Debug, Deserialize)]
-struct MenuItemRow {
-    id: String,
-    restaurant_id: String,
-    name: String,
-    name_ar: Option<String>,
-    description: Option<String>,
-    description_ar: Option<String>,
-    price_da: i64,
-    discount_price_da: Option<i64>,
-    image_url: Option<String>,
-    category: String,
-    available: i64,
-    stock_quantity: i64,
-    preparation_time_min: i64,
-    created_at: String,
-    updated_at: String,
-}
-
-impl MenuItemRow {
-    fn into_model(self) -> MenuItem {
-        MenuItem {
-            id: self.id,
-            restaurant_id: self.restaurant_id,
-            name: self.name,
-            name_ar: self.name_ar,
-            description: self.description,
-            description_ar: self.description_ar,
-            price_da: self.price_da,
-            discount_price_da: self.discount_price_da,
-            image_url: self.image_url,
-            category: self.category,
-            available: self.available != 0,
-            stock_quantity: self.stock_quantity,
-            preparation_time_min: self.preparation_time_min,
-            created_at: Some(self.created_at),
-            updated_at: Some(self.updated_at),
-        }
-    }
-}
-
-#[derive(Debug, Deserialize)]
-struct OrderRow {
-    id: String,
-    order_number: i64,
-    customer_id: String,
-    customer_name: Option<String>,
-    customer_phone: Option<String>,
-    restaurant_id: String,
-    status: String,
-    items_json: String,
-    subtotal_da: i64,
-    delivery_fee_da: i64,
-    discount_da: i64,
-    total_da: i64,
-    is_delivery: i64,
-    delivery_location_json: Option<String>,
-    delivery_notes: Option<String>,
-    cancellation_reason: Option<String>,
-    created_at: String,
-    updated_at: String,
-}
-
-impl OrderRow {
-    fn into_model(self, restaurant: Option<&Restaurant>) -> ApiResult<Order> {
-        let status = OrderStatus::from_str(&self.status).ok_or_else(|| {
-            ApiError::internal(format!("Invalid order status in database: {}", self.status))
-        })?;
-        let items: Vec<OrderItem> = serde_json::from_str(&self.items_json).map_err(|e| {
-            ApiError::internal(format!("Invalid items_json for order {}: {e}", self.id))
-        })?;
-        let delivery_location = match self.delivery_location_json.as_deref() {
-            Some(raw) if !raw.trim().is_empty() && raw.trim() != "null" => Some(
-                serde_json::from_str::<DeliveryLocation>(raw).map_err(|e| {
-                    ApiError::internal(format!(
-                        "Invalid delivery_location_json for order {}: {e}",
-                        self.id
-                    ))
-                })?,
-            ),
-            _ => None,
-        };
-        let (restaurant_name, restaurant_phone, restaurant_image) = match restaurant {
-            Some(r) => (Some(r.name.clone()), r.phone.clone(), r.image_url.clone()),
-            None => (None, None, None),
-        };
-        Ok(Order {
-            id: self.id,
-            order_number: self.order_number,
-            customer_id: self.customer_id,
-            customer_name: self.customer_name,
-            customer_phone: self.customer_phone,
-            restaurant_id: self.restaurant_id,
-            restaurant_name,
-            restaurant_phone,
-            restaurant_image,
-            status,
-            items,
-            subtotal_da: self.subtotal_da,
-            delivery_fee_da: self.delivery_fee_da,
-            discount_da: self.discount_da,
-            total_da: self.total_da,
-            delivery_location,
-            delivery_notes: self.delivery_notes,
-            is_delivery: self.is_delivery != 0,
-            cancellation_reason: self.cancellation_reason,
-            created_at: self.created_at,
-            updated_at: self.updated_at,
-        })
-    }
-}
-
-#[derive(Debug, Deserialize)]
 struct PayoutRow {
     id: String,
     restaurant_id: String,
@@ -351,7 +120,7 @@ async fn load_restaurant_by_id(db: &D1Database, id: &str) -> ApiResult<Option<Re
     let row = worker::query!(db, "SELECT * FROM restaurants WHERE id = ? LIMIT 1", id)?
         .first::<RestaurantRow>(None)
         .await?;
-    Ok(row.map(RestaurantRow::into_model))
+    Ok(row.map(RestaurantRow::into_restaurant))
 }
 
 async fn resolve_vendor_restaurant(
@@ -383,7 +152,7 @@ async fn resolve_vendor_restaurant(
     .await?;
 
     match row {
-        Some(row) => Ok(row.into_model()),
+        Some(row) => Ok(row.into_restaurant()),
         None => {
             if claims.role == UserRole::Admin {
                 Err(ApiError::not_found(
@@ -409,7 +178,7 @@ async fn fetch_menu_item(
     )?
     .first::<MenuItemRow>(None)
     .await?;
-    Ok(row.map(MenuItemRow::into_model))
+    Ok(row.map(MenuItemRow::into_menu_item))
 }
 
 async fn fetch_order_row(db: &D1Database, order_id: &str) -> ApiResult<Option<OrderRow>> {
@@ -512,7 +281,7 @@ async fn handle_overview(req: &mut Request, ctx: &RouteContext<Cors>) -> ApiResu
         .results::<OrderRow>()?;
     let recent_orders = recent_rows
         .into_iter()
-        .map(|row| row.into_model(Some(&restaurant)))
+        .map(|row| row.into_order_with_restaurant(Some(&restaurant)))
         .collect::<ApiResult<Vec<_>>>()?;
 
     let rating = restaurant.rating.unwrap_or(0.0);
@@ -552,7 +321,7 @@ async fn handle_kitchen_orders(
         .results::<OrderRow>()?;
     let orders = rows
         .into_iter()
-        .map(|row| row.into_model(Some(&restaurant)))
+        .map(|row| row.into_order_with_restaurant(Some(&restaurant)))
         .collect::<ApiResult<Vec<_>>>()?;
 
     let body = json!({
@@ -560,15 +329,6 @@ async fn handle_kitchen_orders(
         "panic_mode": restaurant.panic_mode,
     });
     Ok(json_ok(&body, 200, &ctx.data)?)
-}
-
-fn is_websocket_upgrade(req: &Request) -> bool {
-    req.headers()
-        .get("Upgrade")
-        .ok()
-        .flatten()
-        .map(|value| value.eq_ignore_ascii_case("websocket"))
-        .unwrap_or(false)
 }
 
 pub async fn kitchen_ws(mut req: Request, ctx: RouteContext<Cors>) -> Result<Response> {
@@ -580,39 +340,7 @@ async fn handle_kitchen_ws(req: &mut Request, ctx: &RouteContext<Cors>) -> ApiRe
     let claims = auth::require_ws_role(req, &ctx.env, &[UserRole::Vendor, UserRole::Admin])?;
     let db = db::get_db(&ctx.env)?;
     let restaurant = resolve_vendor_restaurant(req, &db, &claims).await?;
-
-    if !is_websocket_upgrade(req) {
-        return Err(ApiError::bad_request(
-            "UPGRADE_REQUIRED",
-            "Expected Upgrade: websocket header",
-        ));
-    }
-
-    let namespace = ctx
-        .env
-        .durable_object("ORDER_HUB")
-        .map_err(|e| ApiError::internal(format!("ORDER_HUB binding error: {e}")))?;
-    let stub = namespace
-        .get_by_name(&restaurant.id)
-        .map_err(|e| ApiError::internal(format!("OrderHub stub error: {e}")))?;
-
-    let headers = Headers::new();
-    for (name, value) in req.headers() {
-        if name.eq_ignore_ascii_case("host") || name.eq_ignore_ascii_case("content-length") {
-            continue;
-        }
-        headers.set(&name, &value)?;
-    }
-    headers.set("Upgrade", "websocket")?;
-    headers.set("Connection", "Upgrade")?;
-
-    let mut init = RequestInit::new();
-    init.with_method(Method::Get);
-    init.with_headers(headers);
-    let forward = Request::new_with_init("https://order-hub/ws?channel=kitchen", &init)?;
-
-    let response = stub.fetch_with_request(forward).await?;
-    Ok(response)
+    forward_order_hub_ws(req, &ctx.env, &restaurant.id, "kitchen", None).await
 }
 
 // ============================================================
@@ -653,7 +381,7 @@ async fn handle_update_order_status(
             "Order does not belong to your restaurant",
         ));
     }
-    let current_order = row.into_model(Some(&restaurant))?;
+    let current_order = row.into_order_with_restaurant(Some(&restaurant))?;
 
     let next = OrderStatus::from_str(payload.status.trim()).ok_or_else(|| {
         ApiError::bad_request(
@@ -729,7 +457,7 @@ async fn handle_update_order_status(
     let updated_row = fetch_order_row(&db, &current_order.id)
         .await?
         .ok_or_else(|| ApiError::internal("Order not found after update"))?;
-    let updated_order = updated_row.into_model(Some(&restaurant))?;
+    let updated_order = updated_row.into_order_with_restaurant(Some(&restaurant))?;
 
     let event = OrderEvent {
         event_type: "order_updated".to_string(),
@@ -826,7 +554,7 @@ async fn handle_list_menu(req: &mut Request, ctx: &RouteContext<Cors>) -> ApiRes
     .results::<MenuItemRow>()?;
     let items = rows
         .into_iter()
-        .map(MenuItemRow::into_model)
+        .map(MenuItemRow::into_menu_item)
         .collect::<Vec<_>>();
 
     Ok(json_ok(&json!({ "items": items }), 200, &ctx.data)?)

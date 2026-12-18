@@ -1,3 +1,4 @@
+use crate::db::{is_websocket_upgrade, url_query_param as query_param};
 use crate::models::OrderEvent;
 use worker::*;
 
@@ -102,22 +103,4 @@ impl OrderHub {
 
         Response::from_json(&serde_json::json!({ "ok": true }))
     }
-}
-
-fn is_websocket_upgrade(req: &Request) -> bool {
-    req.headers()
-        .get("Upgrade")
-        .ok()
-        .flatten()
-        .map(|value| value.eq_ignore_ascii_case("websocket"))
-        .unwrap_or(false)
-}
-
-fn query_param(url: &Url, key: &str) -> Option<String> {
-    for (k, v) in url.query_pairs() {
-        if k.as_ref() == key {
-            return Some(v.into_owned());
-        }
-    }
-    None
 }

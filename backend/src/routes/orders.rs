@@ -1,19 +1,15 @@
 use crate::auth::{require_auth, require_ws_auth, AuthClaims};
-use crate::db::{broadcast_order_event, get_db, now_iso};
+use crate::db::{broadcast_order_event, forward_order_hub_ws, get_db, now_iso};
 use crate::error::{json_ok, ApiError, ApiResult};
-use crate::models::{
-    DeliveryLocation, Order, OrderEvent, OrderItem, OrderStatus, UserRole,
-};
-use crate::routes::public::{
-    MenuItemRow, RestaurantRow, MENU_ITEM_COLUMNS, RESTAURANT_COLUMNS,
+use crate::models::{DeliveryLocation, Order, OrderEvent, OrderItem, OrderStatus, UserRole};
+use crate::routes::helpers::{
+    finish, MenuItemRow, OrderRow, RestaurantRow, MENU_ITEM_COLUMNS, RESTAURANT_COLUMNS,
 };
 use serde::Deserialize;
 use serde_json::json;
 use std::collections::HashMap;
 use wasm_bindgen::JsValue;
-use worker::{
-    Cors, D1Database, Headers, Method, Request, RequestInit, Result, Response, RouteContext,
-};
+use worker::{Cors, D1Database, Request, Result, Response, RouteContext};
 
 const ORDER_SELECT_COLUMNS: &str = concat!(
     "o.id, o.order_number, o.customer_id, u.name AS customer_name, u.phone AS customer_phone, ",
@@ -93,72 +89,6 @@ struct OrderAccessRow {
     customer_id: String,
     restaurant_id: String,
     restaurant_owner_id: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct OrderRow {
-    id: String,
-    order_number: i64,
-    customer_id: String,
-    customer_name: Option<String>,
-    customer_phone: Option<String>,
-    restaurant_id: String,
-    restaurant_name: Option<String>,
-    restaurant_phone: Option<String>,
-    restaurant_image: Option<String>,
-    restaurant_owner_id: Option<String>,
-    status: String,
-    items_json: String,
-    subtotal_da: i64,
-    delivery_fee_da: i64,
-    discount_da: i64,
-    total_da: i64,
-    is_delivery: i64,
-    delivery_location_json: Option<String>,
-    delivery_notes: Option<String>,
-    cancellation_reason: Option<String>,
-    created_at: String,
-    updated_at: String,
-}
-
-impl OrderRow {
-    fn into_order(self) -> ApiResult<Order> {
-        let status = OrderStatus::from_str(&self.status)
-            .ok_or_else(|| ApiError::internal(format!("Unknown order status '{}'", self.status)))?;
-        let items: Vec<OrderItem> = serde_json::from_str(&self.items_json)
-            .map_err(|e| ApiError::internal(format!("Invalid items_json: {e}")))?;
-        let delivery_location = match self.delivery_location_json.as_deref() {
-            Some(raw) if !raw.trim().is_empty() => Some(
-                serde_json::from_str::<DeliveryLocation>(raw).map_err(|e| {
-                    ApiError::internal(format!("Invalid delivery_location_json: {e}"))
-                })?,
-            ),
-            _ => None,
-        };
-        Ok(Order {
-            id: self.id,
-            order_number: self.order_number,
-            customer_id: self.customer_id,
-            customer_name: self.customer_name,
-            customer_phone: self.customer_phone,
-            restaurant_id: self.restaurant_id,
-            restaurant_name: self.restaurant_name,
-            restaurant_phone: self.restaurant_phone,
-            restaurant_image: self.restaurant_image,
-            status,
-            items,
-            subtotal_da: self.subtotal_da,
-            delivery_fee_da: self.delivery_fee_da,
-            discount_da: self.discount_da,
-            total_da: self.total_da,
-            delivery_location,
-            delivery_notes: self.delivery_notes,
-            is_delivery: self.is_delivery != 0,
-            cancellation_reason: self.cancellation_reason,
-            created_at: self.created_at,
-            updated_at: self.updated_at,
-        })
-    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -455,10 +385,7 @@ async fn create_order_inner(req: Request, ctx: &RouteContext<Cors>) -> ApiResult
 }
 
 pub async fn create_order(req: Request, ctx: RouteContext<Cors>) -> Result<Response> {
-    match create_order_inner(req, &ctx).await {
-        Ok(response) => Ok(response),
-        Err(err) => err.into_response(&ctx.data),
-    }
+    finish(create_order_inner(req, &ctx).await, &ctx.data)
 }
 
 async fn list_my_orders_inner(req: Request, ctx: &RouteContext<Cors>) -> ApiResult<Response> {
@@ -482,10 +409,7 @@ async fn list_my_orders_inner(req: Request, ctx: &RouteContext<Cors>) -> ApiResu
 }
 
 pub async fn list_my_orders(req: Request, ctx: RouteContext<Cors>) -> Result<Response> {
-    match list_my_orders_inner(req, &ctx).await {
-        Ok(response) => Ok(response),
-        Err(err) => err.into_response(&ctx.data),
-    }
+    finish(list_my_orders_inner(req, &ctx).await, &ctx.data)
 }
 
 async fn get_order_inner(req: Request, ctx: &RouteContext<Cors>) -> ApiResult<Response> {
@@ -503,10 +427,7 @@ async fn get_order_inner(req: Request, ctx: &RouteContext<Cors>) -> ApiResult<Re
 }
 
 pub async fn get_order(req: Request, ctx: RouteContext<Cors>) -> Result<Response> {
-    match get_order_inner(req, &ctx).await {
-        Ok(response) => Ok(response),
-        Err(err) => err.into_response(&ctx.data),
-    }
+    finish(get_order_inner(req, &ctx).await, &ctx.data)
 }
 
 async fn cancel_order_inner(req: Request, ctx: &RouteContext<Cors>) -> ApiResult<Response> {
@@ -603,10 +524,7 @@ async fn cancel_order_inner(req: Request, ctx: &RouteContext<Cors>) -> ApiResult
 }
 
 pub async fn cancel_order(req: Request, ctx: RouteContext<Cors>) -> Result<Response> {
-    match cancel_order_inner(req, &ctx).await {
-        Ok(response) => Ok(response),
-        Err(err) => err.into_response(&ctx.data),
-    }
+    finish(cancel_order_inner(req, &ctx).await, &ctx.data)
 }
 
 async fn order_ws_inner(req: Request, ctx: &RouteContext<Cors>) -> ApiResult<Response> {
@@ -632,47 +550,11 @@ async fn order_ws_inner(req: Request, ctx: &RouteContext<Cors>) -> ApiResult<Res
         ));
     }
 
-    let namespace = ctx
-        .env
-        .durable_object("ORDER_HUB")
-        .map_err(|e| ApiError::internal(format!("ORDER_HUB binding error: {e}")))?;
-    let stub = namespace
-        .get_by_name(&access.restaurant_id)
-        .map_err(|e| ApiError::internal(format!("OrderHub stub error: {e}")))?;
-
-    let mut url = req.url()?;
-    url.set_query(None);
-    url.query_pairs_mut()
-        .append_pair("channel", "order")
-        .append_pair("order_id", &order_id);
-
-    let headers = Headers::new();
-    for name in [
-        "sec-websocket-key",
-        "sec-websocket-version",
-        "sec-websocket-protocol",
-        "sec-websocket-extensions",
-    ] {
-        if let Ok(Some(value)) = req.headers().get(name) {
-            let _ = headers.set(name, &value);
-        }
-    }
-    headers.set("upgrade", "websocket")?;
-
-    let mut init = RequestInit::new();
-    init.with_method(Method::Get);
-    init.with_headers(headers);
-    let forward_req = Request::new_with_init(url.as_str(), &init)?;
-    let response = stub.fetch_with_request(forward_req).await?;
-
-    Ok(response)
+    forward_order_hub_ws(&req, &ctx.env, &access.restaurant_id, "order", Some(&order_id)).await
 }
 
 pub async fn order_ws(req: Request, ctx: RouteContext<Cors>) -> Result<Response> {
-    match order_ws_inner(req, &ctx).await {
-        Ok(response) => Ok(response),
-        Err(err) => err.into_response(&ctx.data),
-    }
+    finish(order_ws_inner(req, &ctx).await, &ctx.data)
 }
 
 #[cfg(test)]

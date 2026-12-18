@@ -2,10 +2,10 @@ use crate::auth::{
     constant_time_eq, generate_otp, hash_otp, issue_token, issue_ws_ticket, normalize_dz_phone,
     read_env_text, require_auth, sign_oauth_state, verify_oauth_state, WS_TICKET_TTL_SECS,
 };
-use crate::db::{get_db, js_i64, js_opt_str, js_str, now_iso, now_unix_secs};
+use crate::db::{get_db, js_i64, js_opt_str, js_str, now_iso, now_unix_secs, query_param as query_value};
 use crate::error::{json_ok, ApiError, ApiResult};
 use crate::models::{User, UserRole};
-use serde::de::DeserializeOwned;
+use crate::routes::helpers::parse_json;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -128,12 +128,6 @@ struct GoogleUserInfo {
     email_verified: Option<bool>,
     name: Option<String>,
     picture: Option<String>,
-}
-
-async fn parse_json<T: DeserializeOwned>(req: &mut Request) -> ApiResult<T> {
-    req.json::<T>()
-        .await
-        .map_err(|_| ApiError::bad_request("INVALID_JSON", "Invalid or missing JSON body"))
 }
 
 fn parse_requested_role(role: Option<&str>) -> ApiResult<UserRole> {
@@ -604,13 +598,6 @@ fn redirect_response(location: &str, cors: &Cors) -> worker::Result<Response> {
         .with_status(302)
         .with_headers(headers)
         .with_cors(cors)
-}
-
-fn query_value(req: &Request, key: &str) -> Option<String> {
-    let url = req.url().ok()?;
-    url.query_pairs()
-        .find(|(k, _)| k.as_ref() == key)
-        .map(|(_, v)| v.into_owned())
 }
 
 pub async fn providers(_req: Request, ctx: RouteContext<Cors>) -> worker::Result<Response> {
