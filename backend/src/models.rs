@@ -198,6 +198,8 @@ pub struct MenuItem {
 pub struct OrderItem {
     pub menu_item_id: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_ar: Option<String>,
     pub quantity: i64,
     pub price_da: i64,
     #[serde(skip_serializing_if = "Option::is_none")]

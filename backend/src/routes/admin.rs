@@ -16,15 +16,18 @@ use worker::{Cors, D1Database, D1PreparedStatement, Request, Response, Result, R
 // Shared SQL fragments
 // ---------------------------------------------------------------------------------------------
 
-const VENDOR_COLUMNS: &str = "id, owner_id, name, name_ar, username, description, cuisine, image_url, phone, address, wilaya, is_active, is_verified, delivery_enabled, delivery_radius_km, delivery_price_da, panic_mode, panic_until, commission_rate, subscription_tier, rating, review_count, pickup_time, price_level, created_at, updated_at";
+const VENDOR_COLUMNS: &str = "id, owner_id, name, name_ar, username, description, cuisine, image_url, phone, address, wilaya, is_active, is_verified, is_open, delivery_enabled, delivery_radius_km, delivery_price_da, panic_mode, panic_until, commission_rate, subscription_tier, rating, review_count, pickup_time, price_level, created_at, updated_at";
 
-const COMMISSION_SELECT: &str = "SELECT c.id, c.restaurant_id, r.name AS restaurant_name, r.subscription_tier, c.order_id, o.order_number, c.order_total_da, c.commission_rate, c.amount_da, c.is_paid, c.paid_at, c.created_at FROM commissions c JOIN restaurants r ON r.id = c.restaurant_id LEFT JOIN orders o ON o.id = c.order_id";
+const COMMISSION_SELECT: &str = "SELECT c.id, c.restaurant_id, r.name AS restaurant_name, COALESCE(c.subscription_tier, r.subscription_tier) AS subscription_tier, c.order_id, o.order_number, c.order_total_da, c.commission_rate, c.amount_da, c.is_paid, c.paid_at, c.created_at FROM commissions c JOIN restaurants r ON r.id = c.restaurant_id LEFT JOIN orders o ON o.id = c.order_id";
 
 const SUBSCRIPTION_SELECT: &str = "SELECT s.id, s.restaurant_id, r.name AS restaurant_name, s.tier, s.price_da, s.status, s.starts_at, s.ends_at, s.created_at FROM subscriptions s LEFT JOIN restaurants r ON r.id = s.restaurant_id";
 
 const REFERRAL_SELECT: &str = "SELECT r.id, r.referrer_id, u1.name AS referrer_name, u1.phone AS referrer_phone, r.referrer_role, r.referred_id, u2.name AS referred_name, u2.phone AS referred_phone, r.reward_type, r.reward_label, r.status, r.reward_claimed_at, r.created_at FROM referrals r LEFT JOIN users u1 ON u1.id = r.referrer_id LEFT JOIN users u2 ON u2.id = r.referred_id";
 
 const SETTINGS_SELECT: &str = "SELECT default_commission_rate, pro_plan_price_da, customer_referral_reward_da, vendor_referral_free_months, maintenance_mode, support_phone, updated_at FROM platform_settings WHERE id = 'default'";
+
+const DEFAULT_LIST_LIMIT: i64 = 200;
+const MAX_LIST_LIMIT: i64 = 200;
 
 // ---------------------------------------------------------------------------------------------
 // D1 row types
@@ -37,9 +40,21 @@ struct OrderTotalsRow {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-struct CommissionAmountRow {
-    amount_da: i64,
-    is_paid: i64,
+struct CommissionTotalsRow {
+    total_pending_da: i64,
+    total_collected_da: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct SubscriptionStatsRow {
+    active_pro_count: i64,
+    total_pro_revenue_da: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct VendorFlagRow {
+    is_active: i64,
+    is_verified: i64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -57,6 +72,7 @@ struct VendorRow {
     wilaya: Option<String>,
     is_active: i64,
     is_verified: i64,
+    is_open: i64,
     delivery_enabled: i64,
     delivery_radius_km: f64,
     delivery_price_da: i64,
@@ -99,6 +115,7 @@ impl VendorRow {
             "wilaya": &self.wilaya,
             "is_active": self.is_active != 0,
             "is_verified": self.is_verified != 0,
+            "is_open": self.is_open != 0,
             "status": vendor_status(self.is_active, self.is_verified),
             "delivery_enabled": self.delivery_enabled != 0,
             "delivery_radius_km": self.delivery_radius_km,
@@ -265,9 +282,102 @@ struct ActiveSubscriptionRow {
     ends_at: String,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+struct PayoutRow {
+    id: String,
+    restaurant_id: String,
+    restaurant_name: Option<String>,
+    amount_da: i64,
+    status: String,
+    notes: Option<String>,
+    created_at: String,
+    processed_at: Option<String>,
+}
+
+impl PayoutRow {
+    fn to_json(&self) -> Value {
+        json!({
+            "id": &self.id,
+            "restaurant_id": &self.restaurant_id,
+            "restaurant_name": &self.restaurant_name,
+            "amount_da": self.amount_da,
+            "status": &self.status,
+            "notes": &self.notes,
+            "created_at": &self.created_at,
+            "processed_at": &self.processed_at,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct PayoutSummaryRow {
+    pending_count: i64,
+    total_pending_da: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct ReferralStatusRow {
+    status: String,
+}
+
 // ---------------------------------------------------------------------------------------------
 // Pure aggregation / filter helpers (unit-tested)
 // ---------------------------------------------------------------------------------------------
+
+fn parse_pagination_params(
+    limit_raw: Option<&str>,
+    offset_raw: Option<&str>,
+    default_limit: i64,
+    max_limit: i64,
+) -> ApiResult<(i64, i64)> {
+    let limit = match limit_raw.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => raw.parse::<i64>().map_err(|_| {
+            ApiError::bad_request("INVALID_LIMIT", "limit must be a positive integer")
+        })?,
+        None => default_limit,
+    };
+    if limit <= 0 {
+        return Err(ApiError::bad_request(
+            "INVALID_LIMIT",
+            "limit must be greater than 0",
+        ));
+    }
+    let limit = limit.min(max_limit);
+    let offset = match offset_raw.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => raw.parse::<i64>().map_err(|_| {
+            ApiError::bad_request("INVALID_OFFSET", "offset must be a non-negative integer")
+        })?,
+        None => 0,
+    };
+    if offset < 0 {
+        return Err(ApiError::bad_request(
+            "INVALID_OFFSET",
+            "offset must be >= 0",
+        ));
+    }
+    Ok((limit, offset))
+}
+
+fn parse_payout_status_filter(raw: Option<&str>) -> ApiResult<Option<&'static str>> {
+    match raw.map(str::trim).unwrap_or("") {
+        "" | "all" => Ok(None),
+        "pending" => Ok(Some("pending")),
+        "approved" => Ok(Some("approved")),
+        "paid" => Ok(Some("paid")),
+        "rejected" => Ok(Some("rejected")),
+        other => Err(ApiError::bad_request(
+            "INVALID_STATUS_FILTER",
+            format!("Unsupported payout status filter: {other}"),
+        )),
+    }
+}
+
+fn is_valid_payout_transition(from: &str, to: &str) -> bool {
+    matches!(
+        (from, to),
+        ("pending", "approved" | "paid" | "rejected") | ("approved", "paid" | "rejected")
+    )
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum VendorFilter {
@@ -309,6 +419,15 @@ impl VendorFilter {
             Self::Suspended => status == "suspended",
         }
     }
+
+    fn sql_condition(&self) -> Option<&'static str> {
+        match self {
+            Self::All => None,
+            Self::Active => Some("is_verified != 0 AND is_active != 0"),
+            Self::Pending => Some("is_verified = 0"),
+            Self::Suspended => Some("is_verified != 0 AND is_active = 0"),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -342,32 +461,17 @@ impl CommissionFilter {
         }
     }
 
-    /// `all` includes PRO (0-amount) rows; `pending` requires an unpaid, non-zero amount;
-    /// `paid` matches collected rows; `pro` matches restaurants on the PRO tier.
-    fn matches(&self, is_paid: bool, amount_da: i64, subscription_tier: &str) -> bool {
+    /// `all` includes PRO (0-amount) rows; `pending` requires an unpaid, non-zero
+    /// amount; `paid` matches collected rows; `pro` matches the commission's tier
+    /// snapshot (falling back to the restaurant's current tier).
+    fn sql_condition(&self) -> Option<&'static str> {
         match self {
-            Self::All => true,
-            Self::Pending => !is_paid && amount_da > 0,
-            Self::Paid => is_paid,
-            Self::Pro => subscription_tier == "pro",
+            Self::All => None,
+            Self::Pending => Some("c.is_paid = 0 AND c.amount_da > 0"),
+            Self::Paid => Some("c.is_paid = 1"),
+            Self::Pro => Some("COALESCE(c.subscription_tier, r.subscription_tier) = 'pro'"),
         }
     }
-}
-
-fn commission_totals<I>(rows: I) -> (i64, i64)
-where
-    I: IntoIterator<Item = (i64, bool)>,
-{
-    let mut total_pending_da = 0i64;
-    let mut total_collected_da = 0i64;
-    for (amount_da, is_paid) in rows {
-        if is_paid {
-            total_collected_da += amount_da;
-        } else if amount_da > 0 {
-            total_pending_da += amount_da;
-        }
-    }
-    (total_pending_da, total_collected_da)
 }
 
 fn vendor_kpis<I>(rows: I) -> (i64, i64)
@@ -377,61 +481,41 @@ where
     let mut active_vendors = 0i64;
     let mut pending_vendors = 0i64;
     for (is_active, is_verified) in rows {
-        if is_active != 0 {
-            active_vendors += 1;
-        }
-        if is_verified == 0 {
-            pending_vendors += 1;
+        match vendor_status(is_active, is_verified) {
+            "active" => active_vendors += 1,
+            "pending" => pending_vendors += 1,
+            _ => {}
         }
     }
     (active_vendors, pending_vendors)
 }
 
 fn effective_subscription_status(stored_status: &str, ends_at: &str, now_iso: &str) -> String {
-    if stored_status == "active" && ends_at < now_iso {
+    if stored_status == "active" && ends_at <= now_iso {
         "expired".to_string()
     } else {
         stored_status.to_string()
     }
 }
 
-fn subscription_stats<'a, I>(rows: I, now_iso: &str) -> (i64, i64)
-where
-    I: IntoIterator<Item = &'a SubscriptionRow>,
-{
-    let mut active_pro_count = 0i64;
-    let mut total_pro_revenue_da = 0i64;
-    for row in rows {
-        if row.tier != "pro" {
-            continue;
-        }
-        let status = effective_subscription_status(&row.status, &row.ends_at, now_iso);
-        if status == "active" {
-            active_pro_count += 1;
-        }
-        if row.status != "cancelled" {
-            total_pro_revenue_da += row.price_da;
-        }
-    }
-    (active_pro_count, total_pro_revenue_da)
-}
-
-fn referral_counts<'a, I>(statuses: I) -> (i64, i64, i64)
+fn referral_counts<'a, I>(statuses: I) -> (i64, i64, i64, i64)
 where
     I: IntoIterator<Item = &'a str>,
 {
     let mut total_referrals = 0i64;
     let mut pending_count = 0i64;
+    let mut approved_count = 0i64;
     let mut claimed_count = 0i64;
     for status in statuses {
         total_referrals += 1;
-        if status == "pending" {
-            pending_count += 1;
-        } else if status == "claimed" {
-            claimed_count += 1;
+        match status {
+            "pending" => pending_count += 1,
+            "approved" => approved_count += 1,
+            "claimed" => claimed_count += 1,
+            _ => {}
         }
     }
-    (total_referrals, pending_count, claimed_count)
+    (total_referrals, pending_count, approved_count, claimed_count)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -458,6 +542,29 @@ async fn load_commission(db: &D1Database, id: &str) -> ApiResult<Option<Commissi
     Ok(db.prepare(sql).bind(&[js_str(id)])?.first::<CommissionRow>(None).await?)
 }
 
+/// Lazily expires stale active subscriptions and downgrades PRO restaurants
+/// without a remaining active PRO subscription back to the free tier.
+async fn expire_stale_subscriptions(db: &D1Database, now: &str) -> ApiResult<()> {
+    let statements = vec![
+        db.prepare(
+            "UPDATE subscriptions SET status = 'expired' \
+             WHERE status = 'active' AND ends_at <= ?1",
+        )
+        .bind(&[js_str(now)])?,
+        db.prepare(
+            "UPDATE restaurants SET \
+               subscription_tier = 'free', \
+               commission_rate = COALESCE((SELECT default_commission_rate FROM platform_settings WHERE id = 'default'), 5.0), \
+               updated_at = ?1 \
+             WHERE subscription_tier = 'pro' \
+               AND NOT EXISTS (SELECT 1 FROM subscriptions s WHERE s.restaurant_id = restaurants.id AND s.tier = 'pro' AND s.status = 'active')",
+        )
+        .bind(&[js_str(now)])?,
+    ];
+    db.batch(statements).await?;
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------------------------
 // 1. GET /api/admin/overview
 // ---------------------------------------------------------------------------------------------
@@ -475,18 +582,29 @@ pub async fn overview(req: Request, ctx: RouteContext<Cors>) -> Result<Response>
 async fn overview_inner(ctx: &RouteContext<Cors>) -> ApiResult<Value> {
     let db = get_db(&ctx.env)?;
     let now = now_iso();
+    expire_stale_subscriptions(&db, &now).await?;
 
-    // One D1 batch = one consistent snapshot of orders, restaurants, commissions and subscriptions.
+    // One D1 batch = one consistent snapshot of orders, vendors, commissions and subscriptions.
     let order_sql = "SELECT COALESCE(SUM(CASE WHEN status = 'delivered' THEN total_da ELSE 0 END), 0) AS delivered_revenue_da, COUNT(*) AS total_orders FROM orders";
-    let vendor_sql = format!("SELECT {VENDOR_COLUMNS} FROM restaurants ORDER BY created_at DESC");
-    let commission_sql = "SELECT amount_da, is_paid FROM commissions";
-    let subscription_sql = format!("{SUBSCRIPTION_SELECT} ORDER BY s.created_at DESC");
+    let vendor_flags_sql = "SELECT is_active, is_verified FROM restaurants";
+    let vendor_sql = format!(
+        "SELECT {VENDOR_COLUMNS} FROM restaurants ORDER BY created_at DESC LIMIT {DEFAULT_LIST_LIMIT}"
+    );
+    let commission_sql = "SELECT \
+        COALESCE(SUM(CASE WHEN is_paid = 0 AND amount_da > 0 THEN amount_da ELSE 0 END), 0) AS total_pending_da, \
+        COALESCE(SUM(CASE WHEN is_paid = 1 THEN amount_da ELSE 0 END), 0) AS total_collected_da \
+        FROM commissions";
+    let subscription_sql = "SELECT \
+        COALESCE(SUM(CASE WHEN tier = 'pro' AND status = 'active' AND ends_at > ?1 THEN 1 ELSE 0 END), 0) AS active_pro_count, \
+        COALESCE(SUM(CASE WHEN tier = 'pro' AND status != 'cancelled' THEN price_da ELSE 0 END), 0) AS total_pro_revenue_da \
+        FROM subscriptions";
 
     let statements = vec![
         db.prepare(order_sql).bind(&[])?,
+        db.prepare(vendor_flags_sql).bind(&[])?,
         db.prepare(vendor_sql).bind(&[])?,
         db.prepare(commission_sql).bind(&[])?,
-        db.prepare(subscription_sql).bind(&[])?,
+        db.prepare(subscription_sql).bind(&[js_str(&now)])?,
     ];
     let results = db.batch(statements).await?;
     let mut iter = results.into_iter();
@@ -494,6 +612,9 @@ async fn overview_inner(ctx: &RouteContext<Cors>) -> ApiResult<Value> {
     let orders_res = iter
         .next()
         .ok_or_else(|| ApiError::internal("Missing orders aggregate result"))?;
+    let vendor_flags_res = iter
+        .next()
+        .ok_or_else(|| ApiError::internal("Missing vendor flags result"))?;
     let vendors_res = iter
         .next()
         .ok_or_else(|| ApiError::internal("Missing vendors result"))?;
@@ -509,25 +630,32 @@ async fn overview_inner(ctx: &RouteContext<Cors>) -> ApiResult<Value> {
         .into_iter()
         .next()
         .ok_or_else(|| ApiError::internal("Empty orders aggregate result"))?;
+    let vendor_flags = vendor_flags_res.results::<VendorFlagRow>()?;
     let vendors = vendors_res.results::<VendorRow>()?;
-    let commission_rows = commissions_res.results::<CommissionAmountRow>()?;
-    let subscriptions = subscriptions_res.results::<SubscriptionRow>()?;
+    let commissions = commissions_res
+        .results::<CommissionTotalsRow>()?
+        .into_iter()
+        .next()
+        .ok_or_else(|| ApiError::internal("Empty commissions aggregate result"))?;
+    let subscriptions = subscriptions_res
+        .results::<SubscriptionStatsRow>()?
+        .into_iter()
+        .next()
+        .ok_or_else(|| ApiError::internal("Empty subscriptions aggregate result"))?;
 
     let (active_vendors, pending_vendors) =
-        vendor_kpis(vendors.iter().map(|v| (v.is_active, v.is_verified)));
-    let (pending_commissions_da, _collected_da) =
-        commission_totals(commission_rows.iter().map(|c| (c.amount_da, c.is_paid != 0)));
-    let (pro_subscribers, _pro_revenue) = subscription_stats(subscriptions.iter(), &now);
-
+        vendor_kpis(vendor_flags.iter().map(|v| (v.is_active, v.is_verified)));
     let vendor_values: Vec<Value> = vendors.iter().map(VendorRow::to_json).collect();
 
     Ok(json!({
         "total_revenue_da": orders.delivered_revenue_da,
+        "total_gmv_da": orders.delivered_revenue_da,
         "total_orders": orders.total_orders,
         "active_vendors": active_vendors,
         "pending_vendors": pending_vendors,
-        "pending_commissions_da": pending_commissions_da,
-        "pro_subscribers": pro_subscribers,
+        "pending_commissions_da": commissions.total_pending_da,
+        "collected_commissions_da": commissions.total_collected_da,
+        "pro_subscribers": subscriptions.active_pro_count,
         "vendors": vendor_values,
     }))
 }
@@ -545,34 +673,57 @@ pub async fn list_vendors(req: Request, ctx: RouteContext<Cors>) -> Result<Respo
 
 async fn list_vendors_inner(req: &Request, ctx: &RouteContext<Cors>) -> ApiResult<Value> {
     let filter = VendorFilter::parse(query_param(req, "status").as_deref())?;
+    let (limit, offset) = parse_pagination_params(
+        query_param(req, "limit").as_deref(),
+        query_param(req, "offset").as_deref(),
+        DEFAULT_LIST_LIMIT,
+        MAX_LIST_LIMIT,
+    )?;
     let db = get_db(&ctx.env)?;
-    let sql = format!("SELECT {VENDOR_COLUMNS} FROM restaurants ORDER BY created_at DESC");
-    let rows = db.prepare(sql).bind(&[])?.all().await?.results::<VendorRow>()?;
 
-    let mut counts = [0i64; 4];
-    for row in &rows {
-        match vendor_status(row.is_active, row.is_verified) {
-            "active" => counts[1] += 1,
-            "pending" => counts[2] += 1,
-            _ => counts[3] += 1,
-        }
-        counts[0] += 1;
+    let flags_stmt = db
+        .prepare("SELECT is_active, is_verified FROM restaurants")
+        .bind(&[])?;
+    let mut sql = format!("SELECT {VENDOR_COLUMNS} FROM restaurants");
+    if let Some(condition) = filter.sql_condition() {
+        sql.push_str(" WHERE ");
+        sql.push_str(condition);
     }
+    sql.push_str(" ORDER BY created_at DESC LIMIT ?1 OFFSET ?2");
+    let list_stmt = db
+        .prepare(sql)
+        .bind(&[js_i64(limit), js_i64(offset)])?;
 
-    let vendors: Vec<Value> = rows
+    let results = db.batch(vec![flags_stmt, list_stmt]).await?;
+    let mut iter = results.into_iter();
+    let flags_res = iter
+        .next()
+        .ok_or_else(|| ApiError::internal("Missing vendor flags result"))?;
+    let rows_res = iter
+        .next()
+        .ok_or_else(|| ApiError::internal("Missing vendors result"))?;
+
+    let flags = flags_res.results::<VendorFlagRow>()?;
+    let rows = rows_res.results::<VendorRow>()?;
+
+    let total = flags.len() as i64;
+    let (active_count, pending_count) =
+        vendor_kpis(flags.iter().map(|f| (f.is_active, f.is_verified)));
+    let suspended_count = total - active_count - pending_count;
+    let filtered_total = flags
         .iter()
-        .filter(|v| filter.matches(v.is_active, v.is_verified))
-        .map(VendorRow::to_json)
-        .collect();
+        .filter(|f| filter.matches(f.is_active, f.is_verified))
+        .count() as i64;
+    let vendors: Vec<Value> = rows.iter().map(VendorRow::to_json).collect();
 
     Ok(json!({
         "status": filter.as_str(),
-        "total": vendors.len(),
+        "total": filtered_total,
         "counts": {
-            "all": counts[0],
-            "active": counts[1],
-            "pending": counts[2],
-            "suspended": counts[3],
+            "all": total,
+            "active": active_count,
+            "pending": pending_count,
+            "suspended": suspended_count,
         },
         "vendors": vendors,
     }))
@@ -586,7 +737,7 @@ struct UpdateVendorRequest {
     is_verified: Option<bool>,
     #[serde(default)]
     commission_rate: Option<f64>,
-    /// Convenience alias: "active" | "pending" | "suspended"; explicit flags win.
+    /// Convenience alias: "active" | "pending" | "suspended"; `active` always verifies and activates.
     #[serde(default)]
     status: Option<String>,
 }
@@ -610,12 +761,8 @@ async fn update_vendor_inner(req: &mut Request, ctx: &RouteContext<Cors>) -> Api
     if let Some(status) = payload.status.as_deref() {
         match status.trim() {
             "active" => {
-                if is_active.is_none() {
-                    is_active = Some(true);
-                }
-                if is_verified.is_none() {
-                    is_verified = Some(true);
-                }
+                is_active = Some(true);
+                is_verified = Some(true);
             }
             "pending" => {
                 if is_active.is_none() {
@@ -661,15 +808,12 @@ async fn update_vendor_inner(req: &mut Request, ctx: &RouteContext<Cors>) -> Api
     }
 
     let now = now_iso();
-    // PRO restaurants keep a 0.0 commission rate unless the caller explicitly overrides it.
+    // Never rewrite commission_rate implicitly: PRO keeps its current rate (custom or 0.0)
+    // unless the caller explicitly sends commission_rate.
     let sql = "UPDATE restaurants SET \
                is_active = COALESCE(?1, is_active), \
                is_verified = COALESCE(?2, is_verified), \
-               commission_rate = CASE \
-                   WHEN ?3 IS NOT NULL THEN ?3 \
-                   WHEN subscription_tier = 'pro' THEN 0.0 \
-                   ELSE commission_rate \
-               END, \
+               commission_rate = COALESCE(?3, commission_rate), \
                updated_at = ?4 \
                WHERE id = ?5";
     db.prepare(sql)
@@ -702,23 +846,53 @@ pub async fn list_commissions(req: Request, ctx: RouteContext<Cors>) -> Result<R
 
 async fn list_commissions_inner(req: &Request, ctx: &RouteContext<Cors>) -> ApiResult<Value> {
     let filter = CommissionFilter::parse(query_param(req, "filter").as_deref())?;
+    let (limit, offset) = parse_pagination_params(
+        query_param(req, "limit").as_deref(),
+        query_param(req, "offset").as_deref(),
+        DEFAULT_LIST_LIMIT,
+        MAX_LIST_LIMIT,
+    )?;
     let db = get_db(&ctx.env)?;
-    let sql = format!("{COMMISSION_SELECT} ORDER BY c.created_at DESC");
-    let rows = db.prepare(sql).bind(&[])?.all().await?.results::<CommissionRow>()?;
 
-    let (total_pending_da, total_collected_da) =
-        commission_totals(rows.iter().map(|c| (c.amount_da, c.is_paid != 0)));
+    let totals_stmt = db
+        .prepare(
+            "SELECT \
+             COALESCE(SUM(CASE WHEN is_paid = 0 AND amount_da > 0 THEN amount_da ELSE 0 END), 0) AS total_pending_da, \
+             COALESCE(SUM(CASE WHEN is_paid = 1 THEN amount_da ELSE 0 END), 0) AS total_collected_da \
+             FROM commissions",
+        )
+        .bind(&[])?;
+    let mut sql = format!("{COMMISSION_SELECT}");
+    if let Some(condition) = filter.sql_condition() {
+        sql.push_str(" WHERE ");
+        sql.push_str(condition);
+    }
+    sql.push_str(" ORDER BY c.created_at DESC LIMIT ?1 OFFSET ?2");
+    let list_stmt = db
+        .prepare(sql)
+        .bind(&[js_i64(limit), js_i64(offset)])?;
 
-    let commissions: Vec<Value> = rows
-        .iter()
-        .filter(|c| filter.matches(c.is_paid_bool(), c.amount_da, &c.subscription_tier))
-        .map(CommissionRow::to_json)
-        .collect();
+    let results = db.batch(vec![totals_stmt, list_stmt]).await?;
+    let mut iter = results.into_iter();
+    let totals_res = iter
+        .next()
+        .ok_or_else(|| ApiError::internal("Missing commission totals result"))?;
+    let list_res = iter
+        .next()
+        .ok_or_else(|| ApiError::internal("Missing commissions result"))?;
+
+    let totals = totals_res
+        .results::<CommissionTotalsRow>()?
+        .into_iter()
+        .next()
+        .ok_or_else(|| ApiError::internal("Empty commission totals result"))?;
+    let rows = list_res.results::<CommissionRow>()?;
+    let commissions: Vec<Value> = rows.iter().map(CommissionRow::to_json).collect();
 
     Ok(json!({
         "filter": filter.as_str(),
-        "total_pending_da": total_pending_da,
-        "total_collected_da": total_collected_da,
+        "total_pending_da": totals.total_pending_da,
+        "total_collected_da": totals.total_collected_da,
         "commissions": commissions,
     }))
 }
@@ -756,10 +930,22 @@ async fn collect_commission_inner(ctx: &RouteContext<Cors>) -> ApiResult<Value> 
     }
 
     let now = now_iso();
-    db.prepare("UPDATE commissions SET is_paid = 1, paid_at = ?1 WHERE id = ?2 AND is_paid = 0")
+    let update_result = db
+        .prepare("UPDATE commissions SET is_paid = 1, paid_at = ?1 WHERE id = ?2 AND is_paid = 0")
         .bind(&[js_str(&now), js_str(&id)])?
         .run()
         .await?;
+    let changes = update_result
+        .meta()
+        .map_err(|e| ApiError::internal(format!("Failed to read commission update metadata: {e}")))?
+        .and_then(|meta| meta.changes);
+    if changes != Some(1) {
+        return Err(ApiError::conflict(
+            "ALREADY_PAID",
+            "Commission is already marked as paid",
+            None,
+        ));
+    }
 
     let updated = load_commission(&db, &id)
         .await?
@@ -775,27 +961,55 @@ pub async fn list_subscriptions(req: Request, ctx: RouteContext<Cors>) -> Result
     if let Err(err) = require_admin(&req, &ctx) {
         return err.into_response(&ctx.data);
     }
-    respond(list_subscriptions_inner(&ctx).await, &ctx.data, 200)
+    respond(list_subscriptions_inner(&req, &ctx).await, &ctx.data, 200)
 }
 
-async fn list_subscriptions_inner(ctx: &RouteContext<Cors>) -> ApiResult<Value> {
+async fn list_subscriptions_inner(req: &Request, ctx: &RouteContext<Cors>) -> ApiResult<Value> {
+    let (limit, offset) = parse_pagination_params(
+        query_param(req, "limit").as_deref(),
+        query_param(req, "offset").as_deref(),
+        DEFAULT_LIST_LIMIT,
+        MAX_LIST_LIMIT,
+    )?;
     let db = get_db(&ctx.env)?;
     let now = now_iso();
 
-    // Lazy expiry: mark rows past their end date before aggregating.
-    db.prepare("UPDATE subscriptions SET status = 'expired' WHERE status = 'active' AND ends_at < ?1")
-        .bind(&[js_str(&now)])?
-        .run()
-        .await?;
+    expire_stale_subscriptions(&db, &now).await?;
 
-    let sql = format!("{SUBSCRIPTION_SELECT} ORDER BY s.created_at DESC");
-    let rows = db.prepare(sql).bind(&[])?.all().await?.results::<SubscriptionRow>()?;
-    let (active_pro_count, total_pro_revenue_da) = subscription_stats(rows.iter(), &now);
+    let stats_stmt = db
+        .prepare(
+            "SELECT \
+             COALESCE(SUM(CASE WHEN tier = 'pro' AND status = 'active' AND ends_at > ?1 THEN 1 ELSE 0 END), 0) AS active_pro_count, \
+             COALESCE(SUM(CASE WHEN tier = 'pro' AND status != 'cancelled' THEN price_da ELSE 0 END), 0) AS total_pro_revenue_da \
+             FROM subscriptions",
+        )
+        .bind(&[js_str(&now)])?;
+    let list_sql =
+        format!("{SUBSCRIPTION_SELECT} ORDER BY s.created_at DESC LIMIT ?1 OFFSET ?2");
+    let list_stmt = db
+        .prepare(list_sql)
+        .bind(&[js_i64(limit), js_i64(offset)])?;
+
+    let results = db.batch(vec![stats_stmt, list_stmt]).await?;
+    let mut iter = results.into_iter();
+    let stats_res = iter
+        .next()
+        .ok_or_else(|| ApiError::internal("Missing subscription stats result"))?;
+    let list_res = iter
+        .next()
+        .ok_or_else(|| ApiError::internal("Missing subscriptions result"))?;
+
+    let stats = stats_res
+        .results::<SubscriptionStatsRow>()?
+        .into_iter()
+        .next()
+        .ok_or_else(|| ApiError::internal("Empty subscription stats result"))?;
+    let rows = list_res.results::<SubscriptionRow>()?;
     let subscriptions: Vec<Value> = rows.iter().map(|r| r.to_json(&now)).collect();
 
     Ok(json!({
-        "active_pro_count": active_pro_count,
-        "total_pro_revenue_da": total_pro_revenue_da,
+        "active_pro_count": stats.active_pro_count,
+        "total_pro_revenue_da": stats.total_pro_revenue_da,
         "subscriptions": subscriptions,
     }))
 }
@@ -865,53 +1079,150 @@ async fn create_subscription_inner(
         0
     });
     let now = now_iso();
-    let starts_at = now.clone();
-    let ends_at = iso_from_millis(worker::Date::now().as_millis() + months_to_millis(months));
-    let id = uuid::Uuid::new_v4().to_string();
+    let now_ms = worker::Date::now().as_millis();
 
-    let insert = db
-        .prepare(
-            "INSERT INTO subscriptions (id, restaurant_id, tier, price_da, status, starts_at, ends_at, created_at) \
-             VALUES (?1, ?2, ?3, ?4, 'active', ?5, ?6, ?7)",
-        )
-        .bind(&[
-            js_str(&id),
-            js_str(&restaurant.id),
-            js_str(&tier),
-            js_i64(price_da),
-            js_str(&starts_at),
-            js_str(&ends_at),
-            js_str(&now),
-        ])?;
-    // PRO => 0.0 commission; otherwise reset to the platform default rate.
-    let update_restaurant = db
-        .prepare(
-            "UPDATE restaurants SET \
-             subscription_tier = ?1, \
-             commission_rate = CASE WHEN ?1 = 'pro' THEN 0.0 ELSE ?2 END, \
-             updated_at = ?3 \
-             WHERE id = ?4",
-        )
-        .bind(&[
-            js_str(&tier),
-            js_f64(settings.default_commission_rate),
-            js_str(&now),
-            js_str(&restaurant.id),
-        ])?;
+    expire_stale_subscriptions(&db, &now).await?;
 
-    db.batch(vec![insert, update_restaurant]).await?;
+    let active_sql = format!(
+        "{SUBSCRIPTION_SELECT} WHERE s.restaurant_id = ?1 AND s.status = 'active' ORDER BY s.ends_at DESC LIMIT 1"
+    );
+    let active = db
+        .prepare(active_sql)
+        .bind(&[js_str(&restaurant.id)])?
+        .first::<SubscriptionRow>(None)
+        .await?;
 
-    let row = SubscriptionRow {
-        id,
-        restaurant_id: restaurant.id,
-        restaurant_name: Some(restaurant.name),
-        tier,
-        price_da,
-        status: "active".to_string(),
-        starts_at,
-        ends_at,
-        created_at: now.clone(),
-    };
+    let mut statements: Vec<D1PreparedStatement> = Vec::new();
+    let row: SubscriptionRow;
+
+    if tier == "pro" {
+        if let Some(current) = active.as_ref().filter(|sub| sub.tier == "pro") {
+            // Extend an active PRO subscription from max(now, current.ends_at).
+            let base_ms = if current.ends_at.as_str() > now.as_str() {
+                millis_from_iso(&current.ends_at).unwrap_or(now_ms).max(now_ms)
+            } else {
+                now_ms
+            };
+            let new_ends_at = iso_from_millis(base_ms + months_to_millis(months));
+            statements.push(
+                db.prepare("UPDATE subscriptions SET ends_at = ?1, price_da = ?2 WHERE id = ?3")
+                    .bind(&[
+                        js_str(&new_ends_at),
+                        js_i64(price_da),
+                        js_str(&current.id),
+                    ])?,
+            );
+            row = SubscriptionRow {
+                id: current.id.clone(),
+                restaurant_id: restaurant.id.clone(),
+                restaurant_name: Some(restaurant.name.clone()),
+                tier: "pro".to_string(),
+                price_da,
+                status: "active".to_string(),
+                starts_at: current.starts_at.clone(),
+                ends_at: new_ends_at,
+                created_at: current.created_at.clone(),
+            };
+        } else {
+            // Respect idx_subscriptions_one_active: expire any active row before inserting.
+            if let Some(current) = &active {
+                statements.push(
+                    db.prepare("UPDATE subscriptions SET status = 'expired' WHERE id = ?1")
+                        .bind(&[js_str(&current.id)])?,
+                );
+            }
+            let id = uuid::Uuid::new_v4().to_string();
+            let ends_at = iso_from_millis(now_ms + months_to_millis(months));
+            statements.push(
+                db.prepare(
+                    "INSERT INTO subscriptions (id, restaurant_id, tier, price_da, status, starts_at, ends_at, created_at) \
+                     VALUES (?1, ?2, 'pro', ?3, 'active', ?4, ?5, ?6)",
+                )
+                .bind(&[
+                    js_str(&id),
+                    js_str(&restaurant.id),
+                    js_i64(price_da),
+                    js_str(&now),
+                    js_str(&ends_at),
+                    js_str(&now),
+                ])?,
+            );
+            row = SubscriptionRow {
+                id,
+                restaurant_id: restaurant.id.clone(),
+                restaurant_name: Some(restaurant.name.clone()),
+                tier: "pro".to_string(),
+                price_da,
+                status: "active".to_string(),
+                starts_at: now.clone(),
+                ends_at,
+                created_at: now.clone(),
+            };
+        }
+        // Transition free -> pro resets commission to 0.0; an existing PRO override is preserved.
+        statements.push(
+            db.prepare(
+                "UPDATE restaurants SET \
+                 subscription_tier = 'pro', \
+                 commission_rate = CASE WHEN subscription_tier = 'pro' THEN commission_rate ELSE 0.0 END, \
+                 updated_at = ?1 \
+                 WHERE id = ?2",
+            )
+            .bind(&[js_str(&now), js_str(&restaurant.id)])?,
+        );
+    } else {
+        // Explicit downgrade to free: clear any active subscription row first.
+        statements.push(
+            db.prepare(
+                "UPDATE subscriptions SET status = 'expired' \
+                 WHERE restaurant_id = ?1 AND status = 'active'",
+            )
+            .bind(&[js_str(&restaurant.id)])?,
+        );
+        let id = uuid::Uuid::new_v4().to_string();
+        let ends_at = iso_from_millis(now_ms + months_to_millis(months));
+        statements.push(
+            db.prepare(
+                "INSERT INTO subscriptions (id, restaurant_id, tier, price_da, status, starts_at, ends_at, created_at) \
+                 VALUES (?1, ?2, 'free', ?3, 'active', ?4, ?5, ?6)",
+            )
+            .bind(&[
+                js_str(&id),
+                js_str(&restaurant.id),
+                js_i64(price_da),
+                js_str(&now),
+                js_str(&ends_at),
+                js_str(&now),
+            ])?,
+        );
+        statements.push(
+            db.prepare(
+                "UPDATE restaurants SET \
+                 subscription_tier = 'free', \
+                 commission_rate = ?1, \
+                 updated_at = ?2 \
+                 WHERE id = ?3",
+            )
+            .bind(&[
+                js_f64(settings.default_commission_rate),
+                js_str(&now),
+                js_str(&restaurant.id),
+            ])?,
+        );
+        row = SubscriptionRow {
+            id,
+            restaurant_id: restaurant.id.clone(),
+            restaurant_name: Some(restaurant.name.clone()),
+            tier: "free".to_string(),
+            price_da,
+            status: "active".to_string(),
+            starts_at: now.clone(),
+            ends_at,
+            created_at: now.clone(),
+        };
+    }
+
+    db.batch(statements).await?;
     Ok(json!({ "subscription": row.to_json(&now) }))
 }
 
@@ -923,16 +1234,38 @@ pub async fn list_referrals(req: Request, ctx: RouteContext<Cors>) -> Result<Res
     if let Err(err) = require_admin(&req, &ctx) {
         return err.into_response(&ctx.data);
     }
-    respond(list_referrals_inner(&ctx).await, &ctx.data, 200)
+    respond(list_referrals_inner(&req, &ctx).await, &ctx.data, 200)
 }
 
-async fn list_referrals_inner(ctx: &RouteContext<Cors>) -> ApiResult<Value> {
+async fn list_referrals_inner(req: &Request, ctx: &RouteContext<Cors>) -> ApiResult<Value> {
+    let (limit, offset) = parse_pagination_params(
+        query_param(req, "limit").as_deref(),
+        query_param(req, "offset").as_deref(),
+        DEFAULT_LIST_LIMIT,
+        MAX_LIST_LIMIT,
+    )?;
     let db = get_db(&ctx.env)?;
-    let sql = format!("{REFERRAL_SELECT} ORDER BY r.created_at DESC");
-    let rows = db.prepare(sql).bind(&[])?.all().await?.results::<ReferralRow>()?;
 
-    let (total_referrals, pending_count, claimed_count) =
-        referral_counts(rows.iter().map(|r| r.status.as_str()));
+    let status_stmt = db.prepare("SELECT status FROM referrals").bind(&[])?;
+    let sql = format!("{REFERRAL_SELECT} ORDER BY r.created_at DESC LIMIT ?1 OFFSET ?2");
+    let list_stmt = db
+        .prepare(sql)
+        .bind(&[js_i64(limit), js_i64(offset)])?;
+
+    let results = db.batch(vec![status_stmt, list_stmt]).await?;
+    let mut iter = results.into_iter();
+    let status_res = iter
+        .next()
+        .ok_or_else(|| ApiError::internal("Missing referral statuses result"))?;
+    let list_res = iter
+        .next()
+        .ok_or_else(|| ApiError::internal("Missing referrals result"))?;
+
+    let status_rows = status_res.results::<ReferralStatusRow>()?;
+    let rows = list_res.results::<ReferralRow>()?;
+
+    let (total_referrals, pending_count, approved_count, claimed_count) =
+        referral_counts(status_rows.iter().map(|r| r.status.as_str()));
 
     let mut referrals = Vec::with_capacity(rows.len());
     for row in &rows {
@@ -942,6 +1275,7 @@ async fn list_referrals_inner(ctx: &RouteContext<Cors>) -> ApiResult<Value> {
     Ok(json!({
         "total_referrals": total_referrals,
         "pending_count": pending_count,
+        "approved_count": approved_count,
         "claimed_count": claimed_count,
         "referrals": referrals,
     }))
@@ -970,7 +1304,7 @@ async fn approve_referral_inner(ctx: &RouteContext<Cors>) -> ApiResult<Value> {
 
     if row.status != "pending" {
         return Err(ApiError::conflict(
-            "REFERRAL_NOT_PENDING",
+            "REFERRAL_ALREADY_PROCESSED",
             format!(
                 "Referral status is '{}'; only pending referrals can be approved",
                 row.status
@@ -981,27 +1315,30 @@ async fn approve_referral_inner(ctx: &RouteContext<Cors>) -> ApiResult<Value> {
 
     let now = now_iso();
     let settings = load_settings(&db).await?;
-    let mut statements: Vec<D1PreparedStatement> = Vec::new();
+    let mut side_effects: Vec<D1PreparedStatement> = Vec::new();
     let mut loyalty_points_added = 0i64;
     let mut pro_ends_at: Option<String> = None;
 
+    // Validate prerequisites and prepare reward statements before claiming the referral.
     match row.reward_type.as_str() {
         "credit_500_da" => {
             let points = settings.customer_referral_reward_da.max(0);
             loyalty_points_added = points;
-            statements.push(
+            side_effects.push(
                 db.prepare("UPDATE users SET loyalty_points = loyalty_points + ?1, updated_at = ?2 WHERE id = ?3")
                     .bind(&[js_i64(points), js_str(&now), js_str(&row.referrer_id)])?,
             );
         }
         "commission_free_month" => {
-            let months = settings.vendor_referral_free_months.max(0);
-            if months == 0 {
+            let months = settings.vendor_referral_free_months;
+            if months < 1 {
                 return Err(ApiError::bad_request(
                     "VENDOR_REWARD_DISABLED",
-                    "vendor_referral_free_months is 0; nothing to grant",
+                    "vendor_referral_free_months must be at least 1 to approve vendor referrals",
                 ));
             }
+
+            expire_stale_subscriptions(&db, &now).await?;
 
             let restaurant = db
                 .prepare("SELECT id, name FROM restaurants WHERE owner_id = ?1 ORDER BY created_at ASC LIMIT 1")
@@ -1028,7 +1365,7 @@ async fn approve_referral_inner(ctx: &RouteContext<Cors>) -> ApiResult<Value> {
             let now_ms = worker::Date::now().as_millis();
             let base_ms = match &existing {
                 Some(sub) if sub.ends_at.as_str() > now.as_str() => {
-                    millis_from_iso(&sub.ends_at).unwrap_or(now_ms)
+                    millis_from_iso(&sub.ends_at).unwrap_or(now_ms).max(now_ms)
                 }
                 _ => now_ms,
             };
@@ -1036,13 +1373,21 @@ async fn approve_referral_inner(ctx: &RouteContext<Cors>) -> ApiResult<Value> {
             pro_ends_at = Some(new_end.clone());
 
             if let Some(sub) = existing {
-                statements.push(
+                side_effects.push(
                     db.prepare("UPDATE subscriptions SET ends_at = ?1 WHERE id = ?2")
                         .bind(&[js_str(&new_end), js_str(&sub.id)])?,
                 );
             } else {
+                // Respect idx_subscriptions_one_active before inserting the new PRO row.
+                side_effects.push(
+                    db.prepare(
+                        "UPDATE subscriptions SET status = 'expired' \
+                         WHERE restaurant_id = ?1 AND status = 'active'",
+                    )
+                    .bind(&[js_str(&restaurant.id)])?,
+                );
                 let sub_id = uuid::Uuid::new_v4().to_string();
-                statements.push(
+                side_effects.push(
                     db.prepare(
                         "INSERT INTO subscriptions (id, restaurant_id, tier, price_da, status, starts_at, ends_at, created_at) \
                          VALUES (?1, ?2, 'pro', 0, 'active', ?3, ?4, ?5)",
@@ -1056,9 +1401,15 @@ async fn approve_referral_inner(ctx: &RouteContext<Cors>) -> ApiResult<Value> {
                     ])?,
                 );
             }
-            statements.push(
-                db.prepare("UPDATE restaurants SET subscription_tier = 'pro', commission_rate = 0.0, updated_at = ?1 WHERE id = ?2")
-                    .bind(&[js_str(&now), js_str(&restaurant.id)])?,
+            side_effects.push(
+                db.prepare(
+                    "UPDATE restaurants SET \
+                     subscription_tier = 'pro', \
+                     commission_rate = CASE WHEN subscription_tier = 'pro' THEN commission_rate ELSE 0.0 END, \
+                     updated_at = ?1 \
+                     WHERE id = ?2",
+                )
+                .bind(&[js_str(&now), js_str(&restaurant.id)])?,
             );
         }
         other => {
@@ -1069,14 +1420,27 @@ async fn approve_referral_inner(ctx: &RouteContext<Cors>) -> ApiResult<Value> {
         }
     }
 
-    statements.push(
-        db.prepare(
+    // Atomically claim the referral first so concurrent approvals cannot both grant rewards.
+    let claim_result = db
+        .prepare(
             "UPDATE referrals SET status = 'claimed', reward_claimed_at = ?1 WHERE id = ?2 AND status = 'pending'",
         )
-        .bind(&[js_str(&now), js_str(&id)])?,
-    );
+        .bind(&[js_str(&now), js_str(&id)])?
+        .run()
+        .await?;
+    let changes = claim_result
+        .meta()
+        .map_err(|e| ApiError::internal(format!("Failed to read referral claim metadata: {e}")))?
+        .and_then(|meta| meta.changes);
+    if changes != Some(1) {
+        return Err(ApiError::conflict(
+            "REFERRAL_ALREADY_PROCESSED",
+            "Referral has already been processed",
+            None,
+        ));
+    }
 
-    db.batch(statements).await?;
+    db.batch(side_effects).await?;
 
     let updated = db
         .prepare(format!("{REFERRAL_SELECT} WHERE r.id = ?1"))
@@ -1096,7 +1460,169 @@ async fn approve_referral_inner(ctx: &RouteContext<Cors>) -> ApiResult<Value> {
 }
 
 // ---------------------------------------------------------------------------------------------
-// 6. GET|PATCH /api/admin/settings
+// 6. GET /api/admin/payouts & PATCH /api/admin/payouts/:id
+// ---------------------------------------------------------------------------------------------
+
+pub async fn list_payouts(req: Request, ctx: RouteContext<Cors>) -> Result<Response> {
+    if let Err(err) = require_admin(&req, &ctx) {
+        return err.into_response(&ctx.data);
+    }
+    respond(list_payouts_inner(&req, &ctx).await, &ctx.data, 200)
+}
+
+async fn list_payouts_inner(req: &Request, ctx: &RouteContext<Cors>) -> ApiResult<Value> {
+    let status_filter = parse_payout_status_filter(query_param(req, "status").as_deref())?;
+    let (limit, offset) = parse_pagination_params(
+        query_param(req, "limit").as_deref(),
+        query_param(req, "offset").as_deref(),
+        DEFAULT_LIST_LIMIT,
+        MAX_LIST_LIMIT,
+    )?;
+    let db = get_db(&ctx.env)?;
+
+    let summary_stmt = db
+        .prepare(
+            "SELECT COUNT(*) AS pending_count, COALESCE(SUM(amount_da), 0) AS total_pending_da \
+             FROM payout_requests WHERE status = 'pending'",
+        )
+        .bind(&[])?;
+    let list_stmt = db
+        .prepare(
+            "SELECT p.id, p.restaurant_id, r.name AS restaurant_name, p.amount_da, p.status, \
+                    p.notes, p.created_at, p.processed_at \
+             FROM payout_requests p LEFT JOIN restaurants r ON r.id = p.restaurant_id \
+             WHERE (?1 IS NULL OR p.status = ?1) \
+             ORDER BY p.created_at DESC LIMIT ?2 OFFSET ?3",
+        )
+        .bind(&[
+            opt_str(status_filter.map(|value| value as &str)),
+            js_i64(limit),
+            js_i64(offset),
+        ])?;
+
+    let results = db.batch(vec![summary_stmt, list_stmt]).await?;
+    let mut iter = results.into_iter();
+    let summary_res = iter
+        .next()
+        .ok_or_else(|| ApiError::internal("Missing payout summary result"))?;
+    let list_res = iter
+        .next()
+        .ok_or_else(|| ApiError::internal("Missing payouts result"))?;
+
+    let summary = summary_res
+        .results::<PayoutSummaryRow>()?
+        .into_iter()
+        .next()
+        .ok_or_else(|| ApiError::internal("Empty payout summary result"))?;
+    let rows = list_res.results::<PayoutRow>()?;
+    let payouts: Vec<Value> = rows.iter().map(PayoutRow::to_json).collect();
+
+    Ok(json!({
+        "payouts": payouts,
+        "pending_count": summary.pending_count,
+        "total_pending_da": summary.total_pending_da,
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+struct UpdatePayoutRequest {
+    status: String,
+    #[serde(default)]
+    notes: Option<String>,
+}
+
+pub async fn update_payout(mut req: Request, ctx: RouteContext<Cors>) -> Result<Response> {
+    if let Err(err) = require_admin(&req, &ctx) {
+        return err.into_response(&ctx.data);
+    }
+    respond(update_payout_inner(&mut req, &ctx).await, &ctx.data, 200)
+}
+
+async fn update_payout_inner(
+    req: &mut Request,
+    ctx: &RouteContext<Cors>,
+) -> ApiResult<Value> {
+    let id = ctx
+        .param("id")
+        .cloned()
+        .ok_or_else(|| ApiError::bad_request("MISSING_ID", "Missing payout id"))?;
+    let payload: UpdatePayoutRequest = parse_json(req).await?;
+    let new_status = payload.status.trim().to_lowercase();
+    if !matches!(new_status.as_str(), "approved" | "paid" | "rejected") {
+        return Err(ApiError::bad_request(
+            "INVALID_STATUS",
+            "status must be one of approved, paid, rejected",
+        ));
+    }
+
+    let db = get_db(&ctx.env)?;
+    let select_sql = "SELECT p.id, p.restaurant_id, r.name AS restaurant_name, p.amount_da, p.status, \
+                      p.notes, p.created_at, p.processed_at \
+                      FROM payout_requests p LEFT JOIN restaurants r ON r.id = p.restaurant_id \
+                      WHERE p.id = ?1";
+    let current = db
+        .prepare(select_sql)
+        .bind(&[js_str(&id)])?
+        .first::<PayoutRow>(None)
+        .await?
+        .ok_or_else(|| ApiError::not_found("Payout request not found"))?;
+
+    if !is_valid_payout_transition(&current.status, &new_status) {
+        return Err(ApiError::conflict(
+            "INVALID_TRANSITION",
+            format!(
+                "Cannot transition payout from '{}' to '{}'",
+                current.status, new_status
+            ),
+            None,
+        ));
+    }
+
+    let notes = payload
+        .notes
+        .as_deref()
+        .map(str::trim)
+        .filter(|notes| !notes.is_empty())
+        .map(str::to_string);
+    let now = now_iso();
+    let update_result = db
+        .prepare(
+            "UPDATE payout_requests \
+             SET status = ?1, notes = COALESCE(?2, notes), processed_at = ?3 \
+             WHERE id = ?4 AND status = ?5",
+        )
+        .bind(&[
+            js_str(&new_status),
+            opt_str(notes.as_deref()),
+            js_str(&now),
+            js_str(&id),
+            js_str(&current.status),
+        ])?
+        .run()
+        .await?;
+    let changes = update_result
+        .meta()
+        .map_err(|e| ApiError::internal(format!("Failed to read payout update metadata: {e}")))?
+        .and_then(|meta| meta.changes);
+    if changes != Some(1) {
+        return Err(ApiError::conflict(
+            "PAYOUT_ALREADY_PROCESSED",
+            "Payout status changed before this update; reload and retry",
+            None,
+        ));
+    }
+
+    let updated = db
+        .prepare(select_sql)
+        .bind(&[js_str(&id)])?
+        .first::<PayoutRow>(None)
+        .await?
+        .ok_or_else(|| ApiError::internal("Payout request disappeared after update"))?;
+    Ok(json!({ "payout": updated.to_json() }))
+}
+
+// ---------------------------------------------------------------------------------------------
+// 7. GET|PATCH /api/admin/settings
 // ---------------------------------------------------------------------------------------------
 
 pub async fn get_settings(req: Request, ctx: RouteContext<Cors>) -> Result<Response> {
@@ -1185,43 +1711,60 @@ async fn update_settings_inner(
             ));
         }
     }
-    let support_phone = payload
-        .support_phone
-        .as_deref()
-        .map(|s| s.trim().to_string());
-    if let Some(phone) = &support_phone {
-        if phone.is_empty() {
-            return Err(ApiError::bad_request(
-                "INVALID_SUPPORT_PHONE",
-                "support_phone cannot be empty",
-            ));
+    let support_phone = match payload.support_phone.as_deref() {
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return Err(ApiError::bad_request(
+                    "INVALID_SUPPORT_PHONE",
+                    "support_phone cannot be empty",
+                ));
+            }
+            let normalized = crate::auth::normalize_dz_phone(trimmed).ok_or_else(|| {
+                ApiError::bad_request(
+                    "INVALID_SUPPORT_PHONE",
+                    "support_phone must be a valid Algerian phone number (e.g. +213555123456)",
+                )
+            })?;
+            Some(normalized)
         }
-    }
+        None => None,
+    };
 
     let db = get_db(&ctx.env)?;
     let now = now_iso();
-    db.prepare(
-        "UPDATE platform_settings SET \
-         default_commission_rate = COALESCE(?1, default_commission_rate), \
-         pro_plan_price_da = COALESCE(?2, pro_plan_price_da), \
-         customer_referral_reward_da = COALESCE(?3, customer_referral_reward_da), \
-         vendor_referral_free_months = COALESCE(?4, vendor_referral_free_months), \
-         maintenance_mode = COALESCE(?5, maintenance_mode), \
-         support_phone = COALESCE(?6, support_phone), \
-         updated_at = ?7 \
-         WHERE id = 'default'",
-    )
-    .bind(&[
-        opt_f64(payload.default_commission_rate),
-        opt_i64(payload.pro_plan_price_da),
-        opt_i64(payload.customer_referral_reward_da),
-        opt_i64(payload.vendor_referral_free_months),
-        opt_bool_i64(payload.maintenance_mode),
-        opt_str(support_phone.as_deref()),
-        js_str(&now),
-    ])?
-    .run()
-    .await?;
+    let mut statements = vec![db
+        .prepare(
+            "UPDATE platform_settings SET \
+             default_commission_rate = COALESCE(?1, default_commission_rate), \
+             pro_plan_price_da = COALESCE(?2, pro_plan_price_da), \
+             customer_referral_reward_da = COALESCE(?3, customer_referral_reward_da), \
+             vendor_referral_free_months = COALESCE(?4, vendor_referral_free_months), \
+             maintenance_mode = COALESCE(?5, maintenance_mode), \
+             support_phone = COALESCE(?6, support_phone), \
+             updated_at = ?7 \
+             WHERE id = 'default'",
+        )
+        .bind(&[
+            opt_f64(payload.default_commission_rate),
+            opt_i64(payload.pro_plan_price_da),
+            opt_i64(payload.customer_referral_reward_da),
+            opt_i64(payload.vendor_referral_free_months),
+            opt_bool_i64(payload.maintenance_mode),
+            opt_str(support_phone.as_deref()),
+            js_str(&now),
+        ])?];
+    if let Some(rate) = payload.default_commission_rate {
+        // Propagate the new default commission rate to free-tier restaurants atomically.
+        statements.push(
+            db.prepare(
+                "UPDATE restaurants SET commission_rate = ?1, updated_at = ?2 \
+                 WHERE subscription_tier = 'free'",
+            )
+            .bind(&[js_f64(rate), js_str(&now)])?,
+        );
+    }
+    db.batch(statements).await?;
 
     load_settings(&db).await
 }
@@ -1234,78 +1777,40 @@ async fn update_settings_inner(
 mod tests {
     use super::*;
 
-    fn sub_row(id: &str, tier: &str, status: &str, ends_at: &str, price_da: i64) -> SubscriptionRow {
-        SubscriptionRow {
-            id: id.to_string(),
-            restaurant_id: "rest-1".to_string(),
-            restaurant_name: Some("Test Restaurant".to_string()),
-            tier: tier.to_string(),
-            price_da,
-            status: status.to_string(),
-            starts_at: "2026-01-01T00:00:00.000Z".to_string(),
-            ends_at: ends_at.to_string(),
-            created_at: "2026-01-01T00:00:00.000Z".to_string(),
-        }
-    }
-
     #[test]
     fn commission_filters_are_consistent() {
-        // 'all' includes PRO (0-amount) rows and pending/paid rows.
-        assert!(CommissionFilter::All.matches(false, 0, "pro"));
-        assert!(CommissionFilter::All.matches(false, 3375, "free"));
-        assert!(CommissionFilter::All.matches(true, 9900, "free"));
-
-        // 'pending' requires unpaid AND positive amount: PRO rows never leak in.
-        assert!(!CommissionFilter::Pending.matches(false, 0, "pro"));
-        assert!(!CommissionFilter::Pending.matches(false, 0, "free"));
-        assert!(CommissionFilter::Pending.matches(false, 3375, "free"));
-        assert!(!CommissionFilter::Pending.matches(true, 9900, "free"));
-
-        // 'paid' matches only collected rows.
-        assert!(CommissionFilter::Paid.matches(true, 9900, "free"));
-        assert!(!CommissionFilter::Paid.matches(false, 3375, "free"));
-        assert!(!CommissionFilter::Paid.matches(false, 0, "pro"));
-
-        // 'pro' matches the joined restaurant tier regardless of the payment flag.
-        assert!(CommissionFilter::Pro.matches(false, 0, "pro"));
-        assert!(CommissionFilter::Pro.matches(true, 0, "pro"));
-        assert!(!CommissionFilter::Pro.matches(false, 0, "free"));
-
-        let rows = [
-            (false, 3375, "free"),
-            (false, 0, "pro"),
-            (false, 2170, "free"),
-            (true, 9900, "free"),
-        ];
-        let all_count = rows
-            .iter()
-            .filter(|(paid, amount, tier)| CommissionFilter::All.matches(*paid, *amount, tier))
-            .count();
-        assert_eq!(all_count, rows.len());
-        let pro_count = rows
-            .iter()
-            .filter(|(paid, amount, tier)| CommissionFilter::Pro.matches(*paid, *amount, tier))
-            .count();
-        assert_eq!(pro_count, 1);
-        assert_eq!(CommissionFilter::parse(Some("all")).unwrap(), CommissionFilter::All);
+        assert_eq!(
+            CommissionFilter::parse(Some("all")).unwrap(),
+            CommissionFilter::All
+        );
         assert_eq!(CommissionFilter::parse(None).unwrap(), CommissionFilter::All);
         assert!(CommissionFilter::parse(Some("bogus")).is_err());
-    }
 
-    #[test]
-    fn commission_totals_match_pending_and_collected_definitions() {
-        let rows = vec![(3375i64, false), (0i64, false), (2170i64, false), (9900i64, true)];
-        let (pending, collected) = commission_totals(rows);
-        assert_eq!(pending, 5545);
-        assert_eq!(collected, 9900);
+        assert_eq!(CommissionFilter::All.as_str(), "all");
+        assert!(CommissionFilter::All.sql_condition().is_none());
+        let pending = CommissionFilter::Pending.sql_condition().unwrap();
+        assert!(pending.contains("c.is_paid = 0") && pending.contains("c.amount_da > 0"));
+        assert!(CommissionFilter::Paid
+            .sql_condition()
+            .unwrap()
+            .contains("c.is_paid = 1"));
+        assert!(CommissionFilter::Pro
+            .sql_condition()
+            .unwrap()
+            .contains("COALESCE(c.subscription_tier, r.subscription_tier)"));
     }
 
     #[test]
     fn vendor_kpis_and_filters_partition_rows() {
         let rows = vec![(1i64, 1i64), (1, 0), (0, 1), (0, 0)];
         let (active, pending) = vendor_kpis(rows.iter().copied());
-        assert_eq!(active, 2); // is_active = 1
-        assert_eq!(pending, 2); // is_verified = 0
+        assert_eq!(active, 1); // active = verified && active
+        assert_eq!(pending, 2); // pending = unverified
+        let suspended = rows
+            .iter()
+            .filter(|(is_active, is_verified)| vendor_status(*is_active, *is_verified) == "suspended")
+            .count();
+        assert_eq!(suspended, 1);
 
         // Every row matches exactly one finite status filter and 'all' matches everything.
         for (is_active, is_verified) in rows {
@@ -1322,17 +1827,19 @@ mod tests {
         }
         assert!(VendorFilter::parse(Some("bogus")).is_err());
         assert_eq!(VendorFilter::parse(None).unwrap(), VendorFilter::All);
+        assert_eq!(
+            VendorFilter::Active.sql_condition(),
+            Some("is_verified != 0 AND is_active != 0")
+        );
     }
 
     #[test]
     fn expired_subscriptions_are_not_counted_active() {
         let now = "2026-02-15T00:00:00.000Z";
-        let rows = vec![
-            sub_row("1", "pro", "active", "2026-02-20T00:00:00.000Z", 5000),
-            sub_row("2", "pro", "active", "2026-02-01T00:00:00.000Z", 5000), // stale active, past end
-            sub_row("3", "free", "active", "2026-03-01T00:00:00.000Z", 0),
-            sub_row("4", "pro", "cancelled", "2026-03-01T00:00:00.000Z", 5000),
-        ];
+        assert_eq!(
+            effective_subscription_status("active", "2026-02-15T00:00:00.000Z", now),
+            "expired"
+        );
         assert_eq!(
             effective_subscription_status("active", "2026-02-01T00:00:00.000Z", now),
             "expired"
@@ -1345,11 +1852,6 @@ mod tests {
             effective_subscription_status("cancelled", "2026-02-01T00:00:00.000Z", now),
             "cancelled"
         );
-
-        let (active_pro_count, total_pro_revenue_da) = subscription_stats(rows.iter(), now);
-        assert_eq!(active_pro_count, 1);
-        // Non-cancelled PRO rows: row 1 + row 2 (expired PRO still realized revenue).
-        assert_eq!(total_pro_revenue_da, 10000);
         assert_eq!(months_to_millis(1), 30 * MILLIS_PER_DAY);
         assert_eq!(months_to_millis(0), 0);
     }
@@ -1357,9 +1859,50 @@ mod tests {
     #[test]
     fn referral_counts_track_statuses() {
         let rows = ["pending", "claimed", "claimed", "approved"];
-        let (total, pending, claimed) = referral_counts(rows.iter().copied());
+        let (total, pending, approved, claimed) = referral_counts(rows.iter().copied());
         assert_eq!(total, 4);
         assert_eq!(pending, 1);
+        assert_eq!(approved, 1);
         assert_eq!(claimed, 2);
+    }
+
+    #[test]
+    fn pagination_bounds_are_enforced() {
+        assert_eq!(
+            parse_pagination_params(None, None, 200, 200).unwrap(),
+            (200, 0)
+        );
+        assert_eq!(
+            parse_pagination_params(Some("50"), Some("10"), 200, 200).unwrap(),
+            (50, 10)
+        );
+        assert_eq!(
+            parse_pagination_params(Some("999"), None, 200, 200).unwrap(),
+            (200, 0)
+        );
+        assert!(parse_pagination_params(Some("0"), None, 200, 200).is_err());
+        assert!(parse_pagination_params(Some("abc"), None, 200, 200).is_err());
+        assert!(parse_pagination_params(None, Some("-1"), 200, 200).is_err());
+        assert!(parse_pagination_params(None, Some("x"), 200, 200).is_err());
+    }
+
+    #[test]
+    fn payout_status_filters_and_transitions() {
+        assert_eq!(parse_payout_status_filter(None).unwrap(), None);
+        assert_eq!(parse_payout_status_filter(Some("all")).unwrap(), None);
+        assert_eq!(
+            parse_payout_status_filter(Some("pending")).unwrap(),
+            Some("pending")
+        );
+        assert!(parse_payout_status_filter(Some("bogus")).is_err());
+
+        assert!(is_valid_payout_transition("pending", "approved"));
+        assert!(is_valid_payout_transition("pending", "paid"));
+        assert!(is_valid_payout_transition("pending", "rejected"));
+        assert!(is_valid_payout_transition("approved", "paid"));
+        assert!(is_valid_payout_transition("approved", "rejected"));
+        assert!(!is_valid_payout_transition("paid", "approved"));
+        assert!(!is_valid_payout_transition("rejected", "approved"));
+        assert!(!is_valid_payout_transition("pending", "pending"));
     }
 }

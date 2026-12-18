@@ -1,7 +1,12 @@
 use crate::auth::{require_auth, require_ws_auth, AuthClaims};
-use crate::db::{broadcast_order_event, forward_order_hub_ws, get_db, now_iso};
+use crate::db::{
+    broadcast_order_event, effective_unit_price, forward_order_hub_ws, get_db, is_restaurant_orderable,
+    normalize_arabic, now_iso,
+};
 use crate::error::{json_ok, ApiError, ApiResult};
-use crate::models::{DeliveryLocation, Order, OrderEvent, OrderItem, OrderStatus, UserRole};
+use crate::models::{
+    DeliveryLocation, DeliveryZone, Order, OrderEvent, OrderItem, OrderStatus, Restaurant, UserRole,
+};
 use crate::routes::helpers::{
     finish, MenuItemRow, OrderRow, RestaurantRow, MENU_ITEM_COLUMNS, RESTAURANT_COLUMNS,
 };
@@ -53,6 +58,14 @@ const STOCK_RESTORE_SQL: &str = concat!(
     "AND updated_at = ?2)"
 );
 
+const STOCK_COMPENSATE_SQL: &str = concat!(
+    "UPDATE menu_items SET stock_quantity = stock_quantity + ?1, ",
+    "available = CASE WHEN stock_quantity + ?1 > 0 THEN 1 ELSE 0 END, updated_at = ?2 ",
+    "WHERE id = ?3"
+);
+
+const EARTH_RADIUS_KM: f64 = 6371.0;
+
 #[derive(Debug, Deserialize)]
 struct CreateOrderRequest {
     restaurant_id: String,
@@ -85,6 +98,11 @@ struct CounterRow {
 }
 
 #[derive(Debug, Deserialize)]
+struct MaintenanceModeRow {
+    maintenance_mode: i64,
+}
+
+#[derive(Debug, Deserialize)]
 struct OrderAccessRow {
     customer_id: String,
     restaurant_id: String,
@@ -96,13 +114,6 @@ struct PricedLine {
     price_da: i64,
     discount_price_da: Option<i64>,
     quantity: i64,
-}
-
-fn effective_unit_price(price_da: i64, discount_price_da: Option<i64>) -> i64 {
-    match discount_price_da {
-        Some(discount) if discount > 0 => discount,
-        _ => price_da,
-    }
 }
 
 fn calculate_subtotal(lines: &[PricedLine]) -> i64 {
@@ -125,11 +136,214 @@ fn calculate_delivery_fee(
         return 0;
     }
     if let Some(min_da) = free_delivery_min_da {
-        if subtotal_da >= min_da {
+        if min_da > 0 && subtotal_da >= min_da {
             return 0;
         }
     }
     delivery_price_da.max(0)
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum DeliveryCheckError {
+    Disabled,
+    InvalidAddress,
+    OutOfZone,
+    OutOfRange {
+        distance_km: f64,
+        radius_km: f64,
+    },
+    BelowZoneMinimum {
+        zone_name: String,
+        min_order_da: i64,
+        subtotal_da: i64,
+    },
+}
+
+impl DeliveryCheckError {
+    fn into_api_error(self) -> ApiError {
+        match self {
+            Self::Disabled => ApiError::bad_request(
+                "DELIVERY_UNAVAILABLE",
+                "خدمة التوصيل غير مفعلة لهذا المطعم حالياً",
+            ),
+            Self::InvalidAddress => {
+                ApiError::bad_request("INVALID_ADDRESS", "عنوان التوصيل مطلوب")
+            }
+            Self::OutOfZone => {
+                let mut err = ApiError::bad_request(
+                    "DELIVERY_UNAVAILABLE",
+                    "عنوان التوصيل خارج مناطق التوصيل المتاحة للمطعم",
+                );
+                err.details = Some(json!({ "reason": "out_of_zone" }));
+                err
+            }
+            Self::OutOfRange {
+                distance_km,
+                radius_km,
+            } => {
+                let mut err = ApiError::bad_request(
+                    "DELIVERY_UNAVAILABLE",
+                    "عنوان التوصيل خارج نطاق التوصيل للمطعم",
+                );
+                err.details = Some(json!({
+                    "reason": "out_of_range",
+                    "distance_km": distance_km,
+                    "radius_km": radius_km,
+                }));
+                err
+            }
+            Self::BelowZoneMinimum {
+                zone_name,
+                min_order_da,
+                subtotal_da,
+            } => {
+                let mut err = ApiError::bad_request(
+                    "MIN_ORDER_NOT_MET",
+                    format!(
+                        "الحد الأدنى للطلب في منطقة '{}' هو {} دج",
+                        zone_name, min_order_da
+                    ),
+                );
+                err.details = Some(json!({
+                    "zone_name": zone_name,
+                    "min_order_da": min_order_da,
+                    "subtotal_da": subtotal_da,
+                }));
+                err
+            }
+        }
+    }
+}
+
+fn has_real_coordinates(lat: f64, lng: f64) -> bool {
+    lat.is_finite() && lng.is_finite() && (lat != 0.0 || lng != 0.0)
+}
+
+fn haversine_distance_km(lat1: f64, lng1: f64, lat2: f64, lng2: f64) -> f64 {
+    let phi1 = lat1.to_radians();
+    let phi2 = lat2.to_radians();
+    let delta_phi = (lat2 - lat1).to_radians();
+    let delta_lambda = (lng2 - lng1).to_radians();
+    let a = (delta_phi / 2.0).sin().powi(2)
+        + phi1.cos() * phi2.cos() * (delta_lambda / 2.0).sin().powi(2);
+    let a = a.clamp(0.0, 1.0);
+    2.0 * EARTH_RADIUS_KM * a.sqrt().asin()
+}
+
+fn select_delivery_zone<'a>(zones: &'a [DeliveryZone], address: &str) -> Option<&'a DeliveryZone> {
+    let normalized_address = normalize_arabic(address.trim());
+    if normalized_address.is_empty() {
+        return None;
+    }
+    let mut best: Option<(&DeliveryZone, usize)> = None;
+    for zone in zones.iter().filter(|zone| zone.active) {
+        let normalized_name = normalize_arabic(zone.name.trim());
+        if normalized_name.is_empty() {
+            continue;
+        }
+        let matches = normalized_address.contains(normalized_name.as_str())
+            || normalized_name == normalized_address;
+        if matches {
+            let name_len = normalized_name.chars().count();
+            if best
+                .map(|(_, best_len)| name_len > best_len)
+                .unwrap_or(true)
+            {
+                best = Some((zone, name_len));
+            }
+        }
+    }
+    best.map(|(zone, _)| zone)
+}
+
+fn resolve_delivery(
+    restaurant: &Restaurant,
+    location: Option<&DeliveryLocation>,
+    subtotal_da: i64,
+) -> std::result::Result<(DeliveryLocation, i64), DeliveryCheckError> {
+    if !restaurant.delivery_enabled {
+        return Err(DeliveryCheckError::Disabled);
+    }
+    let location = location.ok_or(DeliveryCheckError::InvalidAddress)?;
+    let address = location.address.trim();
+    if address.is_empty() {
+        return Err(DeliveryCheckError::InvalidAddress);
+    }
+    let mut normalized_location = location.clone();
+    normalized_location.address = address.to_string();
+
+    let zones: &[DeliveryZone] = restaurant.delivery_zones.as_deref().unwrap_or(&[]);
+    let has_active_zones = zones.iter().any(|zone| zone.active);
+    let base_fee_da = if has_active_zones {
+        let zone = select_delivery_zone(zones, address).ok_or(DeliveryCheckError::OutOfZone)?;
+        if let Some(min_order_da) = zone.min_order_da {
+            if min_order_da > 0 && subtotal_da < min_order_da {
+                return Err(DeliveryCheckError::BelowZoneMinimum {
+                    zone_name: zone.name.clone(),
+                    min_order_da,
+                    subtotal_da,
+                });
+            }
+        }
+        zone.fee_da
+    } else {
+        restaurant.delivery_price_da
+    };
+
+    if let (Some(r_lat), Some(r_lng)) = (restaurant.latitude, restaurant.longitude) {
+        if has_real_coordinates(r_lat, r_lng)
+            && has_real_coordinates(normalized_location.lat, normalized_location.lng)
+        {
+            let distance_km = haversine_distance_km(
+                r_lat,
+                r_lng,
+                normalized_location.lat,
+                normalized_location.lng,
+            );
+            if distance_km > restaurant.delivery_radius_km {
+                return Err(DeliveryCheckError::OutOfRange {
+                    distance_km,
+                    radius_km: restaurant.delivery_radius_km,
+                });
+            }
+        }
+    }
+
+    let fee_da = calculate_delivery_fee(
+        true,
+        restaurant.delivery_enabled,
+        base_fee_da,
+        restaurant.free_delivery_min_da,
+        subtotal_da,
+    );
+    Ok((normalized_location, fee_da))
+}
+
+async fn restore_reserved_stock(db: &D1Database, reserved: &[(String, i64)], now: &str) {
+    if reserved.is_empty() {
+        return;
+    }
+    let mut statements = Vec::with_capacity(reserved.len());
+    for (item_id, quantity) in reserved {
+        match db.prepare(STOCK_COMPENSATE_SQL).bind(&[
+            JsValue::from_f64(*quantity as f64),
+            JsValue::from_str(now),
+            JsValue::from_str(item_id),
+        ]) {
+            Ok(statement) => statements.push(statement),
+            Err(err) => {
+                worker::console_error!(
+                    "[orders] failed to prepare stock compensation for {}: {}",
+                    item_id,
+                    err
+                );
+                return;
+            }
+        }
+    }
+    if let Err(err) = db.batch(statements).await {
+        worker::console_error!("[orders] failed to compensate reserved stock: {}", err);
+    }
 }
 
 async fn fetch_order_row(db: &D1Database, id: &str) -> ApiResult<OrderRow> {
@@ -177,6 +391,21 @@ async fn create_order_inner(req: Request, ctx: &RouteContext<Cors>) -> ApiResult
     }
 
     let db = get_db(&ctx.env)?;
+    let now = now_iso();
+
+    let maintenance_row = db
+        .prepare("SELECT maintenance_mode FROM platform_settings WHERE id = 'default'")
+        .first::<MaintenanceModeRow>(None)
+        .await?;
+    if maintenance_row
+        .map(|row| row.maintenance_mode != 0)
+        .unwrap_or(false)
+    {
+        return Err(ApiError::service_unavailable(
+            "MAINTENANCE_MODE",
+            "المنصة في وضع الصيانة حالياً، يرجى المحاولة لاحقاً",
+        ));
+    }
 
     let restaurant_sql =
         format!("SELECT {RESTAURANT_COLUMNS} FROM restaurants r WHERE r.id = ?1");
@@ -188,10 +417,38 @@ async fn create_order_inner(req: Request, ctx: &RouteContext<Cors>) -> ApiResult
         .ok_or_else(|| ApiError::not_found("Restaurant not found"))?;
     let restaurant = restaurant_row.into_restaurant();
 
-    if !restaurant.is_active || restaurant.panic_mode {
+    if !is_restaurant_orderable(
+        restaurant.is_active,
+        restaurant.is_verified,
+        restaurant.is_open,
+        restaurant.panic_mode,
+        restaurant.panic_until.as_deref(),
+        &now,
+    ) {
+        if !restaurant.is_active {
+            return Err(ApiError::conflict(
+                "RESTAURANT_UNAVAILABLE",
+                "المطعم موقوف حالياً ولا يمكن استقبال الطلبات",
+                None,
+            ));
+        }
+        if !restaurant.is_verified {
+            return Err(ApiError::conflict(
+                "RESTAURANT_UNAVAILABLE",
+                "المطعم قيد المراجعة ولم يتم التحقق منه بعد",
+                None,
+            ));
+        }
+        if !restaurant.is_open {
+            return Err(ApiError::conflict(
+                "RESTAURANT_CLOSED",
+                "المطعم مغلق حالياً، يرجى المحاولة لاحقاً",
+                None,
+            ));
+        }
         return Err(ApiError::conflict(
-            "RESTAURANT_UNAVAILABLE",
-            "Restaurant is currently unavailable",
+            "RESTAURANT_PANIC_MODE",
+            "المطعم في وضع الإيقاف المؤقت حالياً، يرجى المحاولة لاحقاً",
             None,
         ));
     }
@@ -269,6 +526,7 @@ async fn create_order_inner(req: Request, ctx: &RouteContext<Cors>) -> ApiResult
         order_items.push(OrderItem {
             menu_item_id: entry.menu_item_id.clone(),
             name: item.name.clone(),
+            name_ar: item.name_ar.clone(),
             quantity: entry.quantity,
             price_da: effective_unit_price(item.price_da, item.discount_price_da),
             notes: entry.notes.clone(),
@@ -276,34 +534,76 @@ async fn create_order_inner(req: Request, ctx: &RouteContext<Cors>) -> ApiResult
     }
 
     let subtotal_da = calculate_subtotal(&priced_lines);
-    let delivery_fee_da = calculate_delivery_fee(
-        payload.is_delivery,
-        restaurant.delivery_enabled,
-        restaurant.delivery_price_da,
-        restaurant.free_delivery_min_da,
-        subtotal_da,
-    );
+    let delivery_location_input = payload.delivery_location;
+    let (delivery_location, delivery_fee_da) = if payload.is_delivery {
+        let (location, fee_da) =
+            resolve_delivery(&restaurant, delivery_location_input.as_ref(), subtotal_da)
+                .map_err(DeliveryCheckError::into_api_error)?;
+        (Some(location), fee_da)
+    } else {
+        (delivery_location_input, 0)
+    };
     let total_da = subtotal_da + delivery_fee_da;
 
     let items_json = serde_json::to_string(&order_items)?;
-    let delivery_location_json = match &payload.delivery_location {
+    let delivery_location_json = match &delivery_location {
         Some(location) => Some(serde_json::to_string(location)?),
         None => None,
     };
 
     let order_id = uuid::Uuid::new_v4().to_string();
-    let now = now_iso();
 
-    let mut statements = Vec::new();
-    statements.push(db.prepare(COUNTER_INCREMENT_SQL));
+    let mut decrement_statements = Vec::with_capacity(item_order.len());
     for item_id in &item_order {
         let quantity = requested_totals[item_id];
-        statements.push(db.prepare(STOCK_DECREMENT_SQL).bind(&[
+        decrement_statements.push(db.prepare(STOCK_DECREMENT_SQL).bind(&[
             JsValue::from_str(item_id),
             JsValue::from_f64(quantity as f64),
             JsValue::from_str(&now),
         ])?);
     }
+    let decrement_results = db.batch(decrement_statements).await?;
+    let mut reserved: Vec<(String, i64)> = Vec::with_capacity(item_order.len());
+    let mut failed_item_index: Option<usize> = None;
+    for (index, item_id) in item_order.iter().enumerate() {
+        let changes = decrement_results
+            .get(index)
+            .and_then(|result| result.meta().ok().flatten())
+            .and_then(|meta| meta.changes);
+        if changes == Some(1) {
+            reserved.push((item_id.clone(), requested_totals[item_id]));
+        } else if failed_item_index.is_none() {
+            failed_item_index = Some(index);
+        }
+    }
+    if let Some(index) = failed_item_index {
+        restore_reserved_stock(&db, &reserved, &now).await;
+        let failed_item_id = item_order
+            .get(index)
+            .ok_or_else(|| ApiError::internal("Failed stock decrement index mismatch"))?;
+        let item = menu_items
+            .get(failed_item_id)
+            .ok_or_else(|| ApiError::internal("Validated menu item missing"))?;
+        let requested = requested_totals
+            .get(failed_item_id)
+            .copied()
+            .unwrap_or_default();
+        return Err(ApiError::conflict(
+            "INSUFFICIENT_STOCK",
+            format!(
+                "Insufficient stock for '{}' (available: {}, requested: {})",
+                item.name, item.stock_quantity, requested
+            ),
+            Some(json!({
+                "item_name": item.name,
+                "available": item.stock_quantity,
+                "requested": requested,
+            })),
+        ));
+    }
+
+    let mut statements = Vec::new();
+    statements.push(db.prepare(COUNTER_INCREMENT_SQL));
     statements.push(db.prepare(ORDER_INSERT_SQL).bind(&[
         JsValue::from_str(&order_id),
         JsValue::from_str(&claims.user_id),
@@ -329,7 +629,13 @@ async fn create_order_inner(req: Request, ctx: &RouteContext<Cors>) -> ApiResult
         JsValue::from_str(&claims.user_id),
     ])?);
 
-    let results = db.batch(statements).await?;
+    let results = match db.batch(statements).await {
+        Ok(results) => results,
+        Err(err) => {
+            restore_reserved_stock(&db, &reserved, &now).await;
+            return Err(ApiError::from(err));
+        }
+    };
 
     let mut order_number: Option<i64> = None;
     if let Some(first_result) = results.first() {
@@ -364,7 +670,7 @@ async fn create_order_inner(req: Request, ctx: &RouteContext<Cors>) -> ApiResult
         delivery_fee_da,
         discount_da: 0,
         total_da,
-        delivery_location: payload.delivery_location,
+        delivery_location,
         delivery_notes: payload.delivery_notes,
         is_delivery: payload.is_delivery,
         cancellation_reason: None,
@@ -561,6 +867,60 @@ pub async fn order_ws(req: Request, ctx: RouteContext<Cors>) -> Result<Response>
 mod tests {
     use super::*;
 
+    fn test_zone(
+        id: &str,
+        name: &str,
+        fee_da: i64,
+        min_order_da: Option<i64>,
+        active: bool,
+    ) -> DeliveryZone {
+        DeliveryZone {
+            id: id.to_string(),
+            name: name.to_string(),
+            fee_da,
+            min_order_da,
+            active,
+        }
+    }
+
+    fn test_restaurant() -> Restaurant {
+        Restaurant {
+            id: "r1".to_string(),
+            owner_id: "u1".to_string(),
+            name: "Test Restaurant".to_string(),
+            name_ar: None,
+            username: "test".to_string(),
+            description: None,
+            cuisine: None,
+            image_url: None,
+            cover_url: None,
+            phone: None,
+            address: None,
+            wilaya: None,
+            latitude: Some(36.7538),
+            longitude: Some(3.0588),
+            working_hours: None,
+            is_active: true,
+            is_open: true,
+            is_verified: true,
+            delivery_enabled: true,
+            delivery_radius_km: 5.0,
+            delivery_price_da: 200,
+            free_delivery_min_da: None,
+            delivery_zones: None,
+            panic_mode: false,
+            panic_until: None,
+            commission_rate: 5.0,
+            subscription_tier: None,
+            rating: None,
+            review_count: None,
+            pickup_time: None,
+            price_level: None,
+            created_at: "2026-01-01T00:00:00.000Z".to_string(),
+            updated_at: None,
+        }
+    }
+
     #[test]
     fn subtotal_uses_db_prices_and_discounts() {
         let lines = [
@@ -580,6 +940,22 @@ mod tests {
     }
 
     #[test]
+    fn effective_price_ignores_discounts_not_strictly_below_base_price() {
+        assert_eq!(effective_unit_price(800, None), 800);
+        assert_eq!(effective_unit_price(800, Some(650)), 650);
+        assert_eq!(effective_unit_price(800, Some(0)), 800);
+        assert_eq!(effective_unit_price(800, Some(-50)), 800);
+        assert_eq!(effective_unit_price(800, Some(800)), 800);
+        assert_eq!(effective_unit_price(800, Some(900)), 800);
+        let lines = [PricedLine {
+            price_da: 500,
+            discount_price_da: Some(600),
+            quantity: 2,
+        }];
+        assert_eq!(calculate_subtotal(&lines), 1000);
+    }
+
+    #[test]
     fn delivery_fee_respects_flags_and_free_threshold() {
         assert_eq!(calculate_delivery_fee(false, true, 300, None, 1000), 0);
         assert_eq!(calculate_delivery_fee(true, false, 300, None, 1000), 0);
@@ -592,6 +968,123 @@ mod tests {
             calculate_delivery_fee(true, true, 300, Some(1500), 1500),
             0
         );
+        assert_eq!(
+            calculate_delivery_fee(true, true, 300, Some(0), 1000),
+            300
+        );
+        assert_eq!(
+            calculate_delivery_fee(true, true, 300, Some(-10), 1000),
+            300
+        );
         assert_eq!(calculate_delivery_fee(true, true, -50, None, 100), 0);
+    }
+
+    #[test]
+    fn haversine_distance_matches_known_reference() {
+        assert_eq!(
+            haversine_distance_km(36.7538, 3.0588, 36.7538, 3.0588),
+            0.0
+        );
+        let one_degree_lat = haversine_distance_km(0.0, 0.0, 1.0, 0.0);
+        assert!((one_degree_lat - 111.19492664455873).abs() < 0.01);
+        let a = haversine_distance_km(36.7538, 3.0588, 35.6971, -0.6308);
+        let b = haversine_distance_km(35.6971, -0.6308, 36.7538, 3.0588);
+        assert!((a - b).abs() < 1e-9);
+    }
+
+    #[test]
+    fn delivery_zone_selection_prefers_longest_active_match() {
+        let zones = vec![
+            test_zone("z1", "Hydra", 200, None, true),
+            test_zone("z2", "Hydra Algiers", 300, None, true),
+            test_zone("z3", "Hydra", 50, None, false),
+        ];
+        let selected = select_delivery_zone(&zones, "Rue 10, Hydra Algiers").unwrap();
+        assert_eq!(selected.id, "z2");
+        assert!(select_delivery_zone(&zones, "Oran").is_none());
+
+        let arabic_zones = vec![test_zone("z4", "حيدرة", 150, None, true)];
+        let selected = select_delivery_zone(&arabic_zones, "شارع 5، حَيْدَرَة").unwrap();
+        assert_eq!(selected.id, "z4");
+    }
+
+    #[test]
+    fn delivery_validation_enforces_enabled_address_zones_radius_and_fees() {
+        let mut restaurant = test_restaurant();
+        let location = DeliveryLocation {
+            lat: 36.7538,
+            lng: 3.0588,
+            address: "  Cité 5, Hydra  ".to_string(),
+        };
+
+        restaurant.delivery_enabled = false;
+        assert_eq!(
+            resolve_delivery(&restaurant, Some(&location), 1000).unwrap_err(),
+            DeliveryCheckError::Disabled
+        );
+
+        restaurant = test_restaurant();
+        assert_eq!(
+            resolve_delivery(&restaurant, None, 1000).unwrap_err(),
+            DeliveryCheckError::InvalidAddress
+        );
+        let blank = DeliveryLocation {
+            address: "   ".to_string(),
+            ..location.clone()
+        };
+        assert_eq!(
+            resolve_delivery(&restaurant, Some(&blank), 1000).unwrap_err(),
+            DeliveryCheckError::InvalidAddress
+        );
+
+        restaurant.free_delivery_min_da = Some(0);
+        let (resolved_location, fee) =
+            resolve_delivery(&restaurant, Some(&location), 1000).unwrap();
+        assert_eq!(resolved_location.address, "Cité 5, Hydra");
+        assert_eq!(fee, 200);
+        restaurant.free_delivery_min_da = Some(1000);
+        let (_, fee) = resolve_delivery(&restaurant, Some(&location), 1000).unwrap();
+        assert_eq!(fee, 0);
+
+        restaurant.free_delivery_min_da = None;
+        restaurant.delivery_zones = Some(vec![
+            test_zone("z1", "Hydra", 350, Some(1200), true),
+            test_zone("z2", "Bab Ezzouar", 500, None, true),
+            test_zone("z3", "Oran", 100, None, false),
+        ]);
+        assert_eq!(
+            resolve_delivery(&restaurant, Some(&location), 800).unwrap_err(),
+            DeliveryCheckError::BelowZoneMinimum {
+                zone_name: "Hydra".to_string(),
+                min_order_da: 1200,
+                subtotal_da: 800,
+            }
+        );
+        let (_, fee) = resolve_delivery(&restaurant, Some(&location), 1500).unwrap();
+        assert_eq!(fee, 350);
+        let out_of_zone = DeliveryLocation {
+            address: "Rue 1, Alger Centre".to_string(),
+            ..location.clone()
+        };
+        assert_eq!(
+            resolve_delivery(&restaurant, Some(&out_of_zone), 1500).unwrap_err(),
+            DeliveryCheckError::OutOfZone
+        );
+
+        let far = DeliveryLocation {
+            lat: 36.9,
+            lng: 3.2,
+            address: "Cité 5, Hydra".to_string(),
+        };
+        assert!(matches!(
+            resolve_delivery(&restaurant, Some(&far), 1500),
+            Err(DeliveryCheckError::OutOfRange { .. })
+        ));
+        let zero_coords = DeliveryLocation {
+            lat: 0.0,
+            lng: 0.0,
+            address: "Cité 5, Hydra".to_string(),
+        };
+        assert!(resolve_delivery(&restaurant, Some(&zero_coords), 1500).is_ok());
     }
 }

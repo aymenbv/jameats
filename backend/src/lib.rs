@@ -7,18 +7,29 @@ pub mod error;
 pub mod models;
 pub mod routes;
 
-fn build_cors(env: &Env) -> Cors {
-    let allowed = auth::read_env_text(env, "ALLOWED_ORIGINS").unwrap_or_else(|| "*".to_string());
+/// Resolves CORS origins fail-closed: outside development, an unset/empty
+/// `ALLOWED_ORIGINS` yields no allowed origins instead of a wildcard.
+fn parse_allowed_origins(allowed: Option<&str>, environment: &str) -> Vec<String> {
+    let raw = match allowed.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(value) => value,
+        None if environment.trim() == "development" => return vec!["*".to_string()],
+        None => return Vec::new(),
+    };
 
-    let origins: Vec<String> = if allowed.trim() == "*" {
+    if raw == "*" {
         vec!["*".to_string()]
     } else {
-        allowed
-            .split(',')
+        raw.split(',')
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .collect()
-    };
+    }
+}
+
+fn build_cors(env: &Env) -> Cors {
+    let allowed = auth::read_env_text(env, "ALLOWED_ORIGINS");
+    let environment = auth::read_env_text(env, "ENVIRONMENT").unwrap_or_default();
+    let origins = parse_allowed_origins(allowed.as_deref(), &environment);
 
     Cors::default()
         .with_origins(origins)
@@ -43,6 +54,7 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
 
     let router = Router::with_data(cors.clone())
         .get_async("/api/health", routes::public::health)
+        .get_async("/api/public/settings", routes::public::public_settings)
         // Auth
         .get_async("/api/auth/providers", routes::auth::providers)
         .get_async("/api/auth/google/start", routes::auth::google_start)
@@ -65,6 +77,7 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         .get_async("/api/orders/:id/ws", routes::orders::order_ws)
         // Vendor Portal & Kitchen Real-Time WebSocket
         .get_async("/api/vendor/overview", routes::vendor::overview)
+        .get_async("/api/vendor/restaurants", routes::vendor::list_vendor_restaurants)
         .get_async("/api/vendor/kitchen/orders", routes::vendor::kitchen_orders)
         .get_async("/api/vendor/kitchen/ws", routes::vendor::kitchen_ws)
         .patch_async("/api/vendor/orders/:id/status", routes::vendor::update_order_status)
@@ -91,8 +104,34 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         .post_async("/api/admin/referrals/:id/approve", routes::admin::approve_referral)
         .get_async("/api/admin/settings", routes::admin::get_settings)
         .patch_async("/api/admin/settings", routes::admin::update_settings)
+        .get_async("/api/admin/payouts", routes::admin::list_payouts)
+        .patch_async("/api/admin/payouts/:id", routes::admin::update_payout)
         // Protected Seed Endpoint
         .post_async("/api/admin/seed", routes::seed::seed_database);
 
     router.run(req, env).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cors_origins_fail_closed_outside_development() {
+        assert!(parse_allowed_origins(None, "production").is_empty());
+        assert!(parse_allowed_origins(Some(""), "production").is_empty());
+        assert!(parse_allowed_origins(Some("   "), "production").is_empty());
+        assert_eq!(
+            parse_allowed_origins(None, "development"),
+            vec!["*".to_string()]
+        );
+        assert_eq!(
+            parse_allowed_origins(Some("https://a.example, https://b.example"), "production"),
+            vec!["https://a.example".to_string(), "https://b.example".to_string()]
+        );
+        assert_eq!(
+            parse_allowed_origins(Some("*"), "development"),
+            vec!["*".to_string()]
+        );
+    }
 }

@@ -1,6 +1,6 @@
-use crate::db::{get_db, normalize_arabic, now_iso, query_param};
+use crate::db::{get_db, is_panic_active, normalize_arabic, now_iso, query_param};
 use crate::error::{json_ok, ApiError, ApiResult};
-use crate::models::{FlashDeal, MenuItem, Restaurant};
+use crate::models::{FlashDeal, MenuItem, PublicSettings, Restaurant};
 use crate::routes::helpers::{
     finish, MenuItemRow, RestaurantRow, MENU_ITEM_COLUMNS, RESTAURANT_COLUMNS,
 };
@@ -45,6 +45,36 @@ impl FlashDealRow {
 #[derive(Debug, Deserialize)]
 struct HealthRow {
     ok: i64,
+}
+
+#[derive(Debug, Deserialize)]
+struct PublicSettingsRow {
+    maintenance_mode: i64,
+    support_phone: String,
+}
+
+const DEFAULT_SEARCH_LIMIT: usize = 20;
+const MAX_SEARCH_LIMIT: usize = 100;
+
+fn bounded_pagination(limit: Option<&str>, offset: Option<&str>) -> (usize, usize) {
+    let limit = limit
+        .and_then(|raw| raw.trim().parse::<usize>().ok())
+        .map(|value| value.clamp(1, MAX_SEARCH_LIMIT))
+        .unwrap_or(DEFAULT_SEARCH_LIMIT);
+    let offset = offset
+        .and_then(|raw| raw.trim().parse::<usize>().ok())
+        .unwrap_or(0);
+    (limit, offset)
+}
+
+fn normalize_panic_mode(mut restaurant: Restaurant, now: &str) -> Restaurant {
+    let active = is_panic_active(
+        restaurant.panic_mode,
+        restaurant.panic_until.as_deref(),
+        now,
+    );
+    restaurant.panic_mode = active;
+    restaurant
 }
 
 #[derive(Debug, Serialize)]
@@ -124,19 +154,36 @@ pub async fn health(_req: Request, ctx: RouteContext<Cors>) -> Result<Response> 
     finish(health_inner(&ctx).await, &ctx.data)
 }
 
+async fn public_settings_inner(ctx: &RouteContext<Cors>) -> ApiResult<Response> {
+    let db = get_db(&ctx.env)?;
+    let row = db
+        .prepare(
+            "SELECT maintenance_mode, support_phone FROM platform_settings WHERE id = 'default'",
+        )
+        .first::<PublicSettingsRow>(None)
+        .await?
+        .ok_or_else(|| ApiError::internal("Platform settings row 'default' not found"))?;
+    let settings = PublicSettings {
+        maintenance_mode: row.maintenance_mode != 0,
+        support_phone: row.support_phone,
+    };
+    Ok(json_ok(&settings, 200, &ctx.data)?)
+}
+
+pub async fn public_settings(_req: Request, ctx: RouteContext<Cors>) -> Result<Response> {
+    finish(public_settings_inner(&ctx).await, &ctx.data)
+}
+
 async fn list_restaurants_inner(req: Request, ctx: &RouteContext<Cors>) -> ApiResult<Response> {
     let db = get_db(&ctx.env)?;
-    let active_only = query_param(&req, "active_only")
-        .map(|value| !matches!(value.trim().to_ascii_lowercase().as_str(), "false" | "0"))
-        .unwrap_or(true);
     let category = query_param(&req, "category")
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty());
+    let now = now_iso();
 
-    let mut sql = format!("SELECT {RESTAURANT_COLUMNS} FROM restaurants r WHERE 1 = 1");
-    if active_only {
-        sql.push_str(" AND r.is_active = 1");
-    }
+    let mut sql = format!(
+        "SELECT {RESTAURANT_COLUMNS} FROM restaurants r WHERE r.is_active = 1 AND r.is_verified = 1"
+    );
     if category.is_some() {
         sql.push_str(
             " AND (lower(coalesce(r.cuisine, '')) LIKE '%' || lower(?1) || '%' OR EXISTS (SELECT 1 FROM menu_items mi WHERE mi.restaurant_id = r.id AND mi.available = 1 AND lower(coalesce(mi.category, '')) LIKE '%' || lower(?1) || '%'))",
@@ -153,7 +200,7 @@ async fn list_restaurants_inner(req: Request, ctx: &RouteContext<Cors>) -> ApiRe
     let rows: Vec<RestaurantRow> = result.results()?;
     let restaurants: Vec<Restaurant> = rows
         .into_iter()
-        .map(RestaurantRow::into_restaurant)
+        .map(|row| normalize_panic_mode(row.into_restaurant(), &now))
         .collect();
 
     Ok(json_ok(&json!({ "restaurants": restaurants }), 200, &ctx.data)?)
@@ -166,16 +213,18 @@ pub async fn list_restaurants(req: Request, ctx: RouteContext<Cors>) -> Result<R
 async fn get_restaurant_inner(_req: Request, ctx: &RouteContext<Cors>) -> ApiResult<Response> {
     let db = get_db(&ctx.env)?;
     let id = ctx.param("id").cloned().unwrap_or_default();
+    let now = now_iso();
 
-    let restaurant_sql =
-        format!("SELECT {RESTAURANT_COLUMNS} FROM restaurants r WHERE r.id = ?1");
+    let restaurant_sql = format!(
+        "SELECT {RESTAURANT_COLUMNS} FROM restaurants r WHERE r.id = ?1 AND r.is_active = 1 AND r.is_verified = 1"
+    );
     let restaurant_row = db
         .prepare(restaurant_sql)
         .bind(&[JsValue::from_str(&id)])?
         .first::<RestaurantRow>(None)
         .await?
         .ok_or_else(|| ApiError::not_found("Restaurant not found"))?;
-    let restaurant = restaurant_row.into_restaurant();
+    let restaurant = normalize_panic_mode(restaurant_row.into_restaurant(), &now);
 
     let menu_sql = format!(
         "SELECT {MENU_ITEM_COLUMNS} FROM menu_items mi WHERE mi.restaurant_id = ?1 ORDER BY mi.category, mi.name"
@@ -209,7 +258,11 @@ async fn list_flash_deals_inner(_req: Request, ctx: &RouteContext<Cors>) -> ApiR
         "SELECT f.id, f.restaurant_id, r.name AS restaurant_name, f.title, f.title_ar, ",
         "f.description, f.discount_percent, f.image_url, f.starts_at, f.ends_at, f.is_active ",
         "FROM flash_deals f JOIN restaurants r ON r.id = f.restaurant_id ",
-        "WHERE f.is_active = 1 AND f.ends_at > ?1 ORDER BY f.ends_at ASC"
+        "WHERE f.is_active = 1 AND f.ends_at > ?1 ",
+        "AND (f.starts_at IS NULL OR f.starts_at <= ?1) ",
+        "AND r.is_active = 1 AND r.is_verified = 1 ",
+        "AND NOT (r.panic_mode = 1 AND (r.panic_until IS NULL OR r.panic_until > ?1)) ",
+        "ORDER BY f.ends_at ASC"
     );
     let result = db
         .prepare(sql)
@@ -247,15 +300,20 @@ async fn search_inner(req: Request, ctx: &RouteContext<Cors>) -> ApiResult<Respo
 
     let include_restaurants = filter != "products";
     let include_products = filter != "restaurants";
+    let now = now_iso();
+    let limit_raw = query_param(&req, "limit");
+    let offset_raw = query_param(&req, "offset");
+    let (limit, offset) = bounded_pagination(limit_raw.as_deref(), offset_raw.as_deref());
 
     let mut scored_restaurants: Vec<(i32, Restaurant)> = Vec::new();
     if include_restaurants {
-        let restaurant_sql =
-            format!("SELECT {RESTAURANT_COLUMNS} FROM restaurants r WHERE r.is_active = 1");
+        let restaurant_sql = format!(
+            "SELECT {RESTAURANT_COLUMNS} FROM restaurants r WHERE r.is_active = 1 AND r.is_verified = 1"
+        );
         let restaurant_result = db.prepare(restaurant_sql).all().await?;
         let restaurant_rows: Vec<RestaurantRow> = restaurant_result.results()?;
         for row in restaurant_rows {
-            let restaurant = row.into_restaurant();
+            let restaurant = normalize_panic_mode(row.into_restaurant(), &now);
             let score = match_score(
                 &normalized_query,
                 &[
@@ -277,7 +335,7 @@ async fn search_inner(req: Request, ctx: &RouteContext<Cors>) -> ApiResult<Respo
     let mut scored_products: Vec<(i32, ProductResult)> = Vec::new();
     if include_products {
         let product_sql = format!(
-            "SELECT {}, r.name AS restaurant_name, r.name_ar AS restaurant_name_ar FROM menu_items mi JOIN restaurants r ON r.id = mi.restaurant_id WHERE mi.available = 1",
+            "SELECT {}, r.name AS restaurant_name, r.name_ar AS restaurant_name_ar FROM menu_items mi JOIN restaurants r ON r.id = mi.restaurant_id WHERE mi.available = 1 AND mi.stock_quantity > 0 AND r.is_active = 1 AND r.is_verified = 1",
             MENU_ITEM_COLUMNS
         );
         let product_result = db.prepare(product_sql).all().await?;
@@ -313,10 +371,14 @@ async fn search_inner(req: Request, ctx: &RouteContext<Cors>) -> ApiResult<Respo
 
     let restaurants: Vec<Restaurant> = scored_restaurants
         .into_iter()
+        .skip(offset)
+        .take(limit)
         .map(|(_, restaurant)| restaurant)
         .collect();
     let products: Vec<ProductResult> = scored_products
         .into_iter()
+        .skip(offset)
+        .take(limit)
         .map(|(_, product)| product)
         .collect();
 
@@ -355,5 +417,20 @@ mod tests {
         let fields = [Some("Pizza"), Some("Algiers")];
         assert!(match_score(&normalize_arabic("pizza algiers"), &fields) > 0);
         assert_eq!(match_score("", &fields), 0);
+    }
+
+    #[test]
+    fn search_pagination_is_bounded_and_parses_safely() {
+        assert_eq!(bounded_pagination(None, None), (DEFAULT_SEARCH_LIMIT, 0));
+        assert_eq!(
+            bounded_pagination(Some("500"), Some("10")),
+            (MAX_SEARCH_LIMIT, 10)
+        );
+        assert_eq!(bounded_pagination(Some("0"), Some("-5")), (1, 0));
+        assert_eq!(
+            bounded_pagination(Some("abc"), Some("xyz")),
+            (DEFAULT_SEARCH_LIMIT, 0)
+        );
+        assert_eq!(bounded_pagination(Some(" 25 "), Some(" 3 ")), (25, 3));
     }
 }

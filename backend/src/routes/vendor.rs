@@ -9,6 +9,7 @@ use crate::routes::helpers::{
     finish, parse_json as parse_json_body, MenuItemRow, OrderRow, RestaurantRow,
 };
 use serde::Deserialize;
+use std::collections::HashSet;
 use serde_json::json;
 use uuid::Uuid;
 use worker::wasm_bindgen::JsValue;
@@ -48,6 +49,126 @@ fn validate_non_negative(value: i64, code: &'static str, field: &str) -> ApiResu
         ))
     } else {
         Ok(())
+    }
+}
+
+fn ensure_restaurant_active(restaurant: &Restaurant) -> ApiResult<()> {
+    if restaurant.is_active {
+        Ok(())
+    } else {
+        Err(ApiError {
+            status: 403,
+            code: "RESTAURANT_SUSPENDED",
+            message: "Restaurant is suspended and cannot be modified".to_string(),
+            details: None,
+        })
+    }
+}
+
+fn normalize_effective_panic(mut restaurant: Restaurant, now_iso: &str) -> Restaurant {
+    restaurant.panic_mode = db::is_panic_active(
+        restaurant.panic_mode,
+        restaurant.panic_until.as_deref(),
+        now_iso,
+    );
+    restaurant
+}
+
+fn validate_discount_price(price_da: i64, discount_price_da: Option<i64>) -> ApiResult<Option<i64>> {
+    if let Some(discount) = discount_price_da {
+        if discount <= 0 || discount >= price_da {
+            return Err(ApiError::bad_request(
+                "INVALID_DISCOUNT",
+                format!(
+                    "discount_price_da must be greater than 0 and less than price_da ({price_da})"
+                ),
+            ));
+        }
+    }
+    Ok(discount_price_da)
+}
+
+fn validate_delivery_zones(zones: Vec<DeliveryZone>) -> ApiResult<Vec<DeliveryZone>> {
+    let mut seen_ids = HashSet::new();
+    let mut normalized = Vec::with_capacity(zones.len());
+    for (index, mut zone) in zones.into_iter().enumerate() {
+        let name = zone.name.trim().to_string();
+        if name.is_empty() {
+            return Err(ApiError::bad_request(
+                "INVALID_DELIVERY_ZONE",
+                format!("delivery_zones[{index}].name is required"),
+            ));
+        }
+        let id = zone.id.trim().to_string();
+        if id.is_empty() {
+            return Err(ApiError::bad_request(
+                "INVALID_DELIVERY_ZONE",
+                format!("delivery_zones[{index}].id is required"),
+            ));
+        }
+        if !seen_ids.insert(id.clone()) {
+            return Err(ApiError::bad_request(
+                "INVALID_DELIVERY_ZONE",
+                format!("Duplicate delivery zone id: {id}"),
+            ));
+        }
+        if zone.fee_da < 0 {
+            return Err(ApiError::bad_request(
+                "INVALID_DELIVERY_ZONE",
+                format!("delivery_zones[{index}].fee_da must be non-negative"),
+            ));
+        }
+        if let Some(min_order_da) = zone.min_order_da {
+            if min_order_da < 0 {
+                return Err(ApiError::bad_request(
+                    "INVALID_DELIVERY_ZONE",
+                    format!("delivery_zones[{index}].min_order_da must be non-negative"),
+                ));
+            }
+        }
+        zone.id = id;
+        zone.name = name;
+        normalized.push(zone);
+    }
+    Ok(normalized)
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct EffectivePlan {
+    tier: &'static str,
+    commission_rate: f64,
+    stale_pro: bool,
+}
+
+fn resolve_effective_plan(
+    stored_tier: Option<&str>,
+    stored_rate: f64,
+    active_pro_ends_at: Option<&str>,
+    default_rate: f64,
+) -> EffectivePlan {
+    if active_pro_ends_at.is_some() {
+        return EffectivePlan {
+            tier: "pro",
+            commission_rate: 0.0,
+            stale_pro: false,
+        };
+    }
+    if stored_tier == Some("pro") {
+        return EffectivePlan {
+            tier: "free",
+            commission_rate: default_rate,
+            stale_pro: true,
+        };
+    }
+    let commission_rate = if stored_rate.is_finite() && stored_rate >= 0.0 {
+        stored_rate
+    } else {
+        default_rate
+    };
+    EffectivePlan {
+        tier: "free",
+        commission_rate,
+        stale_pro: false,
     }
 }
 
@@ -220,6 +341,145 @@ fn push_nullable_string(
     }
 }
 
+async fn load_default_commission_rate(db: &D1Database) -> ApiResult<f64> {
+    let rate = worker::query!(
+        db,
+        "SELECT default_commission_rate FROM platform_settings WHERE id = 'default'"
+    )
+    .first::<f64>(Some("default_commission_rate"))
+    .await?
+    .unwrap_or(5.0);
+    Ok(rate)
+}
+
+async fn load_pro_plan_price(db: &D1Database) -> ApiResult<i64> {
+    let price_da = worker::query!(
+        db,
+        "SELECT pro_plan_price_da FROM platform_settings WHERE id = 'default'"
+    )
+    .first::<i64>(Some("pro_plan_price_da"))
+    .await?
+    .unwrap_or(5000);
+    Ok(price_da)
+}
+
+async fn resolve_effective_plan_db(
+    db: &D1Database,
+    restaurant: &Restaurant,
+    now: &str,
+) -> ApiResult<EffectivePlan> {
+    let active_ends_at: Option<String> = worker::query!(
+        db,
+        "SELECT ends_at FROM subscriptions WHERE restaurant_id = ? AND tier = 'pro' AND status = 'active' AND ends_at > ? ORDER BY ends_at DESC LIMIT 1",
+        &restaurant.id,
+        now
+    )?
+    .first::<String>(Some("ends_at"))
+    .await?;
+
+    let default_rate = load_default_commission_rate(db).await?;
+    let plan = resolve_effective_plan(
+        restaurant.subscription_tier.as_deref(),
+        restaurant.commission_rate,
+        active_ends_at.as_deref(),
+        default_rate,
+    );
+
+    if plan.tier == "pro" {
+        if restaurant.subscription_tier.as_deref() != Some("pro")
+            || (restaurant.commission_rate - 0.0).abs() > f64::EPSILON
+        {
+            worker::query!(
+                db,
+                "UPDATE restaurants SET subscription_tier = 'pro', commission_rate = 0.0, updated_at = ? WHERE id = ?",
+                now,
+                &restaurant.id
+            )?
+            .run()
+            .await?;
+        }
+    } else if plan.stale_pro {
+        let statements = vec![
+            worker::query!(
+                db,
+                "UPDATE subscriptions SET status = 'expired' WHERE restaurant_id = ? AND tier = 'pro' AND status = 'active' AND ends_at <= ?",
+                &restaurant.id,
+                now
+            )?,
+            worker::query!(
+                db,
+                "UPDATE restaurants SET subscription_tier = 'free', commission_rate = ?, updated_at = ? WHERE id = ? AND subscription_tier = 'pro'",
+                plan.commission_rate,
+                now,
+                &restaurant.id
+            )?,
+        ];
+        db.batch(statements).await?;
+    }
+
+    Ok(plan)
+}
+
+async fn fetch_available_balance_da(db: &D1Database, restaurant_id: &str) -> ApiResult<i64> {
+    let balance: i64 = worker::query!(
+        db,
+        "SELECT \
+            COALESCE((SELECT SUM(total_da) FROM orders WHERE restaurant_id = ? AND status = 'delivered'), 0) \
+            - COALESCE((SELECT SUM(amount_da) FROM commissions WHERE restaurant_id = ?), 0) \
+            - COALESCE((SELECT SUM(amount_da) FROM payout_requests WHERE restaurant_id = ? AND status IN ('pending', 'approved', 'paid')), 0) \
+            AS balance_da",
+        restaurant_id,
+        restaurant_id,
+        restaurant_id
+    )?
+    .first::<i64>(Some("balance_da"))
+    .await?
+    .unwrap_or(0);
+    Ok(balance)
+}
+
+// ============================================================
+// Vendor Restaurants
+// ============================================================
+
+pub async fn list_vendor_restaurants(mut req: Request, ctx: RouteContext<Cors>) -> Result<Response> {
+    let result = handle_list_vendor_restaurants(&mut req, &ctx).await;
+    finish(result, &ctx.data)
+}
+
+async fn handle_list_vendor_restaurants(
+    req: &mut Request,
+    ctx: &RouteContext<Cors>,
+) -> ApiResult<Response> {
+    let claims = vendor_claims(req, &ctx.env)?;
+    let db = db::get_db(&ctx.env)?;
+
+    let rows = if claims.role == UserRole::Admin {
+        worker::query!(&db, "SELECT * FROM restaurants ORDER BY created_at DESC")
+            .all()
+            .await?
+            .results::<RestaurantRow>()?
+    } else {
+        worker::query!(
+            &db,
+            "SELECT * FROM restaurants WHERE owner_id = ? ORDER BY created_at DESC",
+            &claims.user_id
+        )?
+        .all()
+        .await?
+        .results::<RestaurantRow>()?
+    };
+
+    let now = db::now_iso();
+    let restaurants = rows
+        .into_iter()
+        .map(RestaurantRow::into_restaurant)
+        .map(|restaurant| normalize_effective_panic(restaurant, &now))
+        .collect::<Vec<_>>();
+
+    Ok(json_ok(&json!({ "restaurants": restaurants }), 200, &ctx.data)?)
+}
+
 // ============================================================
 // Overview / Kitchen
 // ============================================================
@@ -233,9 +493,9 @@ async fn handle_overview(req: &mut Request, ctx: &RouteContext<Cors>) -> ApiResu
     let claims = vendor_claims(req, &ctx.env)?;
     let db = db::get_db(&ctx.env)?;
     let restaurant = resolve_vendor_restaurant(req, &db, &claims).await?;
-
     let now = db::now_iso();
-    let today = &now[..10.min(now.len())];
+    let restaurant = normalize_effective_panic(restaurant, &now);
+    let (day_start, day_end) = db::today_algiers_utc_window();
 
     #[derive(Debug, Deserialize)]
     struct OverviewStatsRow {
@@ -247,12 +507,14 @@ async fn handle_overview(req: &mut Request, ctx: &RouteContext<Cors>) -> ApiResu
     let stats = worker::query!(
         &db,
         "SELECT \
-            COALESCE(SUM(CASE WHEN substr(created_at, 1, 10) = ? AND status != 'cancelled' THEN 1 ELSE 0 END), 0) AS today_orders, \
-            COALESCE(SUM(CASE WHEN substr(created_at, 1, 10) = ? AND status != 'cancelled' THEN total_da ELSE 0 END), 0) AS today_revenue_da, \
+            COALESCE(SUM(CASE WHEN created_at >= ? AND created_at < ? AND status != 'cancelled' THEN 1 ELSE 0 END), 0) AS today_orders, \
+            COALESCE(SUM(CASE WHEN created_at >= ? AND created_at < ? AND status != 'cancelled' THEN total_da ELSE 0 END), 0) AS today_revenue_da, \
             COALESCE(SUM(CASE WHEN status IN ('pending', 'accepted', 'cooking', 'ready') THEN 1 ELSE 0 END), 0) AS active_orders \
          FROM orders WHERE restaurant_id = ?",
-        today,
-        today,
+        &day_start,
+        &day_end,
+        &day_start,
+        &day_end,
         &restaurant.id
     )?
     .first::<OverviewStatsRow>(None)
@@ -265,7 +527,7 @@ async fn handle_overview(req: &mut Request, ctx: &RouteContext<Cors>) -> ApiResu
 
     let pending_commission_da: i64 = worker::query!(
         &db,
-        "SELECT COALESCE(SUM(amount_da), 0) AS total FROM commissions WHERE restaurant_id = ? AND is_paid = 0",
+        "SELECT COALESCE(SUM(amount_da), 0) AS total FROM commissions WHERE restaurant_id = ? AND COALESCE(is_paid, 0) = 0",
         &restaurant.id
     )?
     .first::<i64>(Some("total"))
@@ -324,9 +586,17 @@ async fn handle_kitchen_orders(
         .map(|row| row.into_order_with_restaurant(Some(&restaurant)))
         .collect::<ApiResult<Vec<_>>>()?;
 
+    let now = db::now_iso();
+    let panic_active = db::is_panic_active(
+        restaurant.panic_mode,
+        restaurant.panic_until.as_deref(),
+        &now,
+    );
+    let panic_until = restaurant.panic_until.clone();
     let body = json!({
         "orders": orders,
-        "panic_mode": restaurant.panic_mode,
+        "panic_mode": panic_active,
+        "panic_until": panic_until,
     });
     Ok(json_ok(&body, 200, &ctx.data)?)
 }
@@ -366,6 +636,7 @@ async fn handle_update_order_status(
     let claims = vendor_claims(req, &ctx.env)?;
     let db = db::get_db(&ctx.env)?;
     let restaurant = resolve_vendor_restaurant(req, &db, &claims).await?;
+    ensure_restaurant_active(&restaurant)?;
 
     let order_id = ctx
         .param("id")
@@ -403,26 +674,47 @@ async fn handle_update_order_status(
         None
     };
 
-    let mut statements: Vec<D1PreparedStatement> = Vec::new();
-    statements.push(worker::query!(
+    // Transition atomically from the status we validated against.
+    let update_result = worker::query!(
         &db,
-        "UPDATE orders SET status = ?, cancellation_reason = COALESCE(?, cancellation_reason), updated_at = ? WHERE id = ? AND restaurant_id = ?",
+        "UPDATE orders SET status = ?, cancellation_reason = COALESCE(?, cancellation_reason), updated_at = ? WHERE id = ? AND restaurant_id = ? AND status = ?",
         next.as_str(),
         &cancellation_reason,
         &now,
         &current_order.id,
-        &restaurant.id
-    )?);
+        &restaurant.id,
+        current_order.status.as_str()
+    )?
+    .run()
+    .await?;
+    let changes = update_result
+        .meta()
+        .map_err(|e| ApiError::internal(format!("Failed to read order update metadata: {e}")))?
+        .and_then(|meta| meta.changes);
+    if changes != Some(1) {
+        return Err(ApiError::conflict(
+            "INVALID_TRANSITION",
+            format!(
+                "Order status changed concurrently from {}",
+                current_order.status.as_str()
+            ),
+            Some(json!({
+                "current_status": current_order.status.as_str(),
+                "requested_status": next.as_str(),
+            })),
+        ));
+    }
+
+    let mut follow_up: Vec<D1PreparedStatement> = Vec::new();
 
     if next == OrderStatus::Cancelled {
         for item in &current_order.items {
             if item.quantity <= 0 {
                 continue;
             }
-            statements.push(worker::query!(
+            follow_up.push(worker::query!(
                 &db,
-                "UPDATE menu_items SET stock_quantity = stock_quantity + ?, available = CASE WHEN stock_quantity + ? > 0 THEN 1 ELSE 0 END, updated_at = ? WHERE id = ? AND restaurant_id = ?",
-                item.quantity,
+                "UPDATE menu_items SET available = CASE WHEN stock_quantity = 0 THEN 1 ELSE available END, stock_quantity = stock_quantity + ?, updated_at = ? WHERE id = ? AND restaurant_id = ?",
                 item.quantity,
                 &now,
                 &item.menu_item_id,
@@ -432,27 +724,30 @@ async fn handle_update_order_status(
     }
 
     if next == OrderStatus::Delivered {
-        let tier = restaurant.subscription_tier.as_deref().unwrap_or("free");
+        let plan = resolve_effective_plan_db(&db, &restaurant, &now).await?;
         let (effective_rate, amount) = calculate_vendor_commission(
             current_order.total_da,
-            restaurant.commission_rate,
-            tier,
+            plan.commission_rate,
+            plan.tier,
         );
         let commission_id = Uuid::new_v4().to_string();
-        statements.push(worker::query!(
+        follow_up.push(worker::query!(
             &db,
-            "INSERT OR IGNORE INTO commissions (id, restaurant_id, order_id, order_total_da, commission_rate, amount_da, is_paid, paid_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, NULL, ?)",
+            "INSERT OR IGNORE INTO commissions (id, restaurant_id, order_id, order_total_da, commission_rate, amount_da, subscription_tier, is_paid, paid_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, NULL, ?)",
             &commission_id,
             &restaurant.id,
             &current_order.id,
             current_order.total_da,
             effective_rate,
             amount,
+            plan.tier,
             &now
         )?);
     }
 
-    db.batch(statements).await?;
+    if !follow_up.is_empty() {
+        db.batch(follow_up).await?;
+    }
 
     let updated_row = fetch_order_row(&db, &current_order.id)
         .await?
@@ -490,6 +785,7 @@ async fn handle_update_panic_mode(
     let claims = vendor_claims(req, &ctx.env)?;
     let db = db::get_db(&ctx.env)?;
     let restaurant = resolve_vendor_restaurant(req, &db, &claims).await?;
+    ensure_restaurant_active(&restaurant)?;
     let payload: PanicModePayload = parse_json_body(req).await?;
 
     let now_ms = worker::Date::now().as_millis() as f64;
@@ -517,6 +813,7 @@ async fn handle_update_panic_mode(
     let updated = load_restaurant_by_id(&db, &restaurant.id)
         .await?
         .ok_or_else(|| ApiError::not_found("Restaurant not found"))?;
+    let updated = normalize_effective_panic(updated, &now);
 
     let event = OrderEvent {
         event_type: "panic_mode_updated".to_string(),
@@ -603,14 +900,14 @@ async fn handle_create_menu_item(
     let claims = vendor_claims(req, &ctx.env)?;
     let db = db::get_db(&ctx.env)?;
     let restaurant = resolve_vendor_restaurant(req, &db, &claims).await?;
+    ensure_restaurant_active(&restaurant)?;
     let payload: CreateMenuItemPayload = parse_json_body(req).await?;
 
     let name = validate_non_empty(&payload.name, "INVALID_NAME", "name")?;
     let category = validate_non_empty(&payload.category, "INVALID_CATEGORY", "category")?;
     validate_non_negative(payload.price_da, "INVALID_PRICE", "price_da")?;
-    if let Some(discount) = payload.discount_price_da {
-        validate_non_negative(discount, "INVALID_PRICE", "discount_price_da")?;
-    }
+    let discount_price_da =
+        validate_discount_price(payload.price_da, payload.discount_price_da)?;
     validate_non_negative(payload.stock_quantity, "INVALID_STOCK", "stock_quantity")?;
     validate_non_negative(
         payload.preparation_time_min,
@@ -631,7 +928,7 @@ async fn handle_create_menu_item(
         &payload.description,
         &payload.description_ar,
         payload.price_da,
-        &payload.discount_price_da,
+        &discount_price_da,
         &payload.image_url,
         &category,
         if payload.available { 1i64 } else { 0i64 },
@@ -688,6 +985,7 @@ async fn handle_update_menu_item(
     let claims = vendor_claims(req, &ctx.env)?;
     let db = db::get_db(&ctx.env)?;
     let restaurant = resolve_vendor_restaurant(req, &db, &claims).await?;
+    ensure_restaurant_active(&restaurant)?;
 
     let item_id = ctx
         .param("id")
@@ -698,6 +996,17 @@ async fn handle_update_menu_item(
         .ok_or_else(|| ApiError::not_found("Menu item not found"))?;
 
     let payload: UpdateMenuItemPayload = parse_json_body(req).await?;
+    if let Some(price_da) = payload.price_da {
+        validate_non_negative(price_da, "INVALID_PRICE", "price_da")?;
+    }
+    if payload.price_da.is_some() || payload.discount_price_da.is_some() {
+        let effective_price_da = payload.price_da.unwrap_or(existing.price_da);
+        let effective_discount_price_da = match payload.discount_price_da {
+            Some(value) => value,
+            None => existing.discount_price_da,
+        };
+        validate_discount_price(effective_price_da, effective_discount_price_da)?;
+    }
     let mut sets: Vec<String> = Vec::new();
     let mut binds: Vec<JsValue> = Vec::new();
 
@@ -715,17 +1024,13 @@ async fn handle_update_menu_item(
         payload.description_ar,
     );
     if let Some(price_da) = payload.price_da {
-        validate_non_negative(price_da, "INVALID_PRICE", "price_da")?;
         sets.push("price_da = ?".to_string());
         binds.push(js_i64(price_da));
     }
     if let Some(discount) = payload.discount_price_da {
         sets.push("discount_price_da = ?".to_string());
         binds.push(match discount {
-            Some(value) => {
-                validate_non_negative(value, "INVALID_PRICE", "discount_price_da")?;
-                js_i64(value)
-            }
+            Some(value) => js_i64(value),
             None => JsValue::NULL,
         });
     }
@@ -777,6 +1082,7 @@ async fn handle_delete_menu_item(
     let claims = vendor_claims(req, &ctx.env)?;
     let db = db::get_db(&ctx.env)?;
     let restaurant = resolve_vendor_restaurant(req, &db, &claims).await?;
+    ensure_restaurant_active(&restaurant)?;
 
     let item_id = ctx
         .param("id")
@@ -831,6 +1137,7 @@ async fn handle_update_delivery(
     let claims = vendor_claims(req, &ctx.env)?;
     let db = db::get_db(&ctx.env)?;
     let restaurant = resolve_vendor_restaurant(req, &db, &claims).await?;
+    ensure_restaurant_active(&restaurant)?;
     let payload: UpdateDeliveryPayload = parse_json_body(req).await?;
 
     let mut sets: Vec<String> = Vec::new();
@@ -860,18 +1167,24 @@ async fn handle_update_delivery(
         binds.push(match free_min {
             Some(value) => {
                 validate_non_negative(value, "INVALID_PRICE", "free_delivery_min_da")?;
-                js_i64(value)
+                if value == 0 {
+                    JsValue::NULL
+                } else {
+                    js_i64(value)
+                }
             }
             None => JsValue::NULL,
         });
     }
     if let Some(zones) = payload.delivery_zones {
+        let zones = validate_delivery_zones(zones)?;
         let zones_json = serde_json::to_string(&zones)?;
         sets.push("delivery_zones = ?".to_string());
         binds.push(JsValue::from_str(&zones_json));
     }
 
     if sets.is_empty() {
+        let restaurant = normalize_effective_panic(restaurant, &db::now_iso());
         return Ok(json_ok(&json!({ "restaurant": restaurant }), 200, &ctx.data)?);
     }
 
@@ -883,6 +1196,7 @@ async fn handle_update_delivery(
     let updated = load_restaurant_by_id(&db, &restaurant.id)
         .await?
         .ok_or_else(|| ApiError::not_found("Restaurant not found"))?;
+    let updated = normalize_effective_panic(updated, &now);
     Ok(json_ok(&json!({ "restaurant": updated }), 200, &ctx.data)?)
 }
 
@@ -903,7 +1217,7 @@ struct UpdateSettingsPayload {
     #[serde(default, deserialize_with = "deserialize_double_option")]
     working_hours: Option<Option<String>>,
     #[serde(default)]
-    is_active: Option<bool>,
+    is_open: Option<bool>,
 }
 
 pub async fn update_settings(mut req: Request, ctx: RouteContext<Cors>) -> Result<Response> {
@@ -918,6 +1232,7 @@ async fn handle_update_settings(
     let claims = vendor_claims(req, &ctx.env)?;
     let db = db::get_db(&ctx.env)?;
     let restaurant = resolve_vendor_restaurant(req, &db, &claims).await?;
+    ensure_restaurant_active(&restaurant)?;
     let payload: UpdateSettingsPayload = parse_json_body(req).await?;
 
     let mut sets: Vec<String> = Vec::new();
@@ -934,12 +1249,13 @@ async fn handle_update_settings(
     push_nullable_string(&mut sets, &mut binds, "address", payload.address);
     push_nullable_string(&mut sets, &mut binds, "wilaya", payload.wilaya);
     push_nullable_string(&mut sets, &mut binds, "working_hours", payload.working_hours);
-    if let Some(is_active) = payload.is_active {
-        sets.push("is_active = ?".to_string());
-        binds.push(JsValue::from_f64(if is_active { 1.0 } else { 0.0 }));
+    if let Some(is_open) = payload.is_open {
+        sets.push("is_open = ?".to_string());
+        binds.push(JsValue::from_f64(if is_open { 1.0 } else { 0.0 }));
     }
 
     if sets.is_empty() {
+        let restaurant = normalize_effective_panic(restaurant, &db::now_iso());
         return Ok(json_ok(&json!({ "restaurant": restaurant }), 200, &ctx.data)?);
     }
 
@@ -951,6 +1267,7 @@ async fn handle_update_settings(
     let updated = load_restaurant_by_id(&db, &restaurant.id)
         .await?
         .ok_or_else(|| ApiError::not_found("Restaurant not found"))?;
+    let updated = normalize_effective_panic(updated, &now);
     Ok(json_ok(&json!({ "restaurant": updated }), 200, &ctx.data)?)
 }
 
@@ -966,6 +1283,7 @@ async fn handle_delete_restaurant(
     let claims = vendor_claims(req, &ctx.env)?;
     let db = db::get_db(&ctx.env)?;
     let restaurant = resolve_vendor_restaurant(req, &db, &claims).await?;
+    ensure_restaurant_active(&restaurant)?;
     let now = db::now_iso();
 
     let order_count: i64 = worker::query!(
@@ -980,14 +1298,18 @@ async fn handle_delete_restaurant(
     if order_count > 0 {
         worker::query!(
             &db,
-            "UPDATE restaurants SET is_active = 0, updated_at = ? WHERE id = ?",
+            "UPDATE restaurants SET is_active = 0, is_open = 0, updated_at = ? WHERE id = ?",
             &now,
             &restaurant.id
         )?
         .run()
         .await?;
+        let updated = load_restaurant_by_id(&db, &restaurant.id)
+            .await?
+            .ok_or_else(|| ApiError::internal("Restaurant not found after soft delete"))?;
+        let updated = normalize_effective_panic(updated, &now);
         return Ok(json_ok(
-            &json!({ "deleted": true, "soft_deleted": true }),
+            &json!({ "deleted": true, "soft_deleted": true, "restaurant": updated }),
             200,
             &ctx.data,
         )?);
@@ -1076,6 +1398,9 @@ async fn handle_earnings(req: &mut Request, ctx: &RouteContext<Cors>) -> ApiResu
         }
     };
 
+    let now = db::now_iso();
+    let plan = resolve_effective_plan_db(&db, &restaurant, &now).await?;
+
     let now_ms = worker::Date::now().as_millis() as f64;
     let cutoff = iso_from_millis(now_ms - (days as f64) * 86_400_000.0);
 
@@ -1083,7 +1408,7 @@ async fn handle_earnings(req: &mut Request, ctx: &RouteContext<Cors>) -> ApiResu
         &db,
         "SELECT \
             COALESCE(SUM(o.total_da), 0) AS gross_revenue_da, \
-            COALESCE(SUM(COALESCE(c.amount_da, 0)), 0) AS commission_due_da \
+            COALESCE(SUM(CASE WHEN COALESCE(c.is_paid, 0) = 0 THEN COALESCE(c.amount_da, 0) ELSE 0 END), 0) AS commission_due_da \
          FROM orders o LEFT JOIN commissions c ON c.order_id = o.id \
          WHERE o.restaurant_id = ? AND o.status = 'delivered' AND o.created_at >= ?",
         &restaurant.id,
@@ -1096,19 +1421,23 @@ async fn handle_earnings(req: &mut Request, ctx: &RouteContext<Cors>) -> ApiResu
         commission_due_da: 0,
     });
 
-    let transactions = worker::query!(
+    let mut transactions = worker::query!(
         &db,
         "SELECT o.id AS id, o.order_number AS order_number, o.total_da AS amount_da, \
             COALESCE(c.amount_da, 0) AS commission_da, o.created_at AS created_at \
          FROM orders o LEFT JOIN commissions c ON c.order_id = o.id \
          WHERE o.restaurant_id = ? AND o.status = 'delivered' AND o.created_at >= ? \
-         ORDER BY o.created_at DESC LIMIT 100",
+         ORDER BY o.created_at DESC LIMIT 101",
         &restaurant.id,
         &cutoff
     )?
     .all()
     .await?
     .results::<EarningsTransactionRow>()?;
+    let transactions_truncated = transactions.len() > 100;
+    if transactions_truncated {
+        transactions.truncate(100);
+    }
 
     let payout_rows = worker::query!(
         &db,
@@ -1123,10 +1452,8 @@ async fn handle_earnings(req: &mut Request, ctx: &RouteContext<Cors>) -> ApiResu
         .map(PayoutRow::into_model)
         .collect::<Vec<_>>();
 
-    let subscription_tier = restaurant
-        .subscription_tier
-        .clone()
-        .unwrap_or_else(|| "free".to_string());
+    let available_balance_da = fetch_available_balance_da(&db, &restaurant.id).await?;
+    let pro_plan_price_da = load_pro_plan_price(&db).await?;
     let net_balance_da = totals.gross_revenue_da - totals.commission_due_da;
 
     let body = json!({
@@ -1134,9 +1461,12 @@ async fn handle_earnings(req: &mut Request, ctx: &RouteContext<Cors>) -> ApiResu
         "gross_revenue_da": totals.gross_revenue_da,
         "commission_due_da": totals.commission_due_da,
         "net_balance_da": net_balance_da,
-        "subscription_tier": subscription_tier,
-        "commission_rate": restaurant.commission_rate,
+        "available_balance_da": available_balance_da,
+        "subscription_tier": plan.tier,
+        "commission_rate": plan.commission_rate,
+        "pro_plan_price_da": pro_plan_price_da,
         "transactions": transactions,
+        "transactions_truncated": transactions_truncated,
         "payouts": payouts,
     });
     Ok(json_ok(&body, 200, &ctx.data)?)
@@ -1161,38 +1491,13 @@ async fn handle_request_payout(
     let claims = vendor_claims(req, &ctx.env)?;
     let db = db::get_db(&ctx.env)?;
     let restaurant = resolve_vendor_restaurant(req, &db, &claims).await?;
+    ensure_restaurant_active(&restaurant)?;
     let payload: PayoutPayload = parse_json_body(req).await?;
 
     if payload.amount_da <= 0 {
         return Err(ApiError::bad_request(
             "INVALID_AMOUNT",
             "amount_da must be greater than zero",
-        ));
-    }
-
-    let available_balance: i64 = worker::query!(
-        &db,
-        "SELECT \
-            COALESCE((SELECT SUM(total_da) FROM orders WHERE restaurant_id = ? AND status = 'delivered'), 0) \
-            - COALESCE((SELECT SUM(amount_da) FROM commissions WHERE restaurant_id = ?), 0) \
-            - COALESCE((SELECT SUM(amount_da) FROM payout_requests WHERE restaurant_id = ? AND status IN ('pending', 'approved', 'paid')), 0) \
-            AS balance_da",
-        &restaurant.id,
-        &restaurant.id,
-        &restaurant.id
-    )?
-    .first::<i64>(Some("balance_da"))
-    .await?
-    .unwrap_or(0);
-
-    if payload.amount_da > available_balance {
-        return Err(ApiError::bad_request(
-            "INSUFFICIENT_BALANCE",
-            format!(
-                "Requested amount {} exceeds available balance {}",
-                payload.amount_da,
-                available_balance.max(0)
-            ),
         ));
     }
 
@@ -1205,17 +1510,44 @@ async fn handle_request_payout(
     let id = Uuid::new_v4().to_string();
     let now = db::now_iso();
 
-    worker::query!(
+    let insert_result = worker::query!(
         &db,
-        "INSERT INTO payout_requests (id, restaurant_id, amount_da, status, notes, created_at, processed_at) VALUES (?, ?, ?, 'pending', ?, ?, NULL)",
+        "INSERT INTO payout_requests (id, restaurant_id, amount_da, status, notes, created_at, processed_at) \
+         SELECT ?, ?, ?, 'pending', ?, ?, NULL \
+         WHERE ( \
+             COALESCE((SELECT SUM(total_da) FROM orders WHERE restaurant_id = ? AND status = 'delivered'), 0) \
+             - COALESCE((SELECT SUM(amount_da) FROM commissions WHERE restaurant_id = ?), 0) \
+             - COALESCE((SELECT SUM(amount_da) FROM payout_requests WHERE restaurant_id = ? AND status IN ('pending', 'approved', 'paid')), 0) \
+         ) >= ?",
         &id,
         &restaurant.id,
         payload.amount_da,
         &notes,
-        &now
+        &now,
+        &restaurant.id,
+        &restaurant.id,
+        &restaurant.id,
+        payload.amount_da
     )?
     .run()
     .await?;
+    let changes = insert_result
+        .meta()
+        .map_err(|e| ApiError::internal(format!("Failed to read payout insert metadata: {e}")))?
+        .and_then(|meta| meta.changes);
+    if changes != Some(1) {
+        let available_balance = fetch_available_balance_da(&db, &restaurant.id)
+            .await
+            .unwrap_or(0);
+        return Err(ApiError::bad_request(
+            "INSUFFICIENT_BALANCE",
+            format!(
+                "Requested amount {} exceeds available balance {}",
+                payload.amount_da,
+                available_balance.max(0)
+            ),
+        ));
+    }
 
     let row = worker::query!(
         &db,
@@ -1245,22 +1577,36 @@ async fn handle_subscribe_pro(
     let claims = vendor_claims(req, &ctx.env)?;
     let db = db::get_db(&ctx.env)?;
     let restaurant = resolve_vendor_restaurant(req, &db, &claims).await?;
+    ensure_restaurant_active(&restaurant)?;
 
-    let price_da: i64 = worker::query!(
-        &db,
-        "SELECT pro_plan_price_da FROM platform_settings WHERE id = 'default'"
-    )
-    .first::<i64>(Some("pro_plan_price_da"))
-    .await?
-    .unwrap_or(5000);
-
-    let now_ms = worker::Date::now().as_millis() as f64;
+    let price_da = load_pro_plan_price(&db).await?;
+    let now_ms = worker::Date::now().as_millis();
     let now = db::now_iso();
-    let starts_at = iso_from_millis(now_ms);
-    let ends_at = iso_from_millis(now_ms + 30.0 * 86_400_000.0);
+
+    let active_ends_at: Option<String> = worker::query!(
+        &db,
+        "SELECT ends_at FROM subscriptions WHERE restaurant_id = ? AND tier = 'pro' AND status = 'active' AND ends_at > ? ORDER BY ends_at DESC LIMIT 1",
+        &restaurant.id,
+        &now
+    )?
+    .first::<String>(Some("ends_at"))
+    .await?;
+
+    let base_ms = active_ends_at
+        .as_deref()
+        .and_then(db::millis_from_iso)
+        .map(|ends_ms| ends_ms.max(now_ms))
+        .unwrap_or(now_ms);
+    let ends_at = db::iso_from_millis(base_ms + 30 * db::MILLIS_PER_DAY);
+    let starts_at = db::iso_from_millis(now_ms);
     let subscription_id = Uuid::new_v4().to_string();
 
     let statements = vec![
+        worker::query!(
+            &db,
+            "UPDATE subscriptions SET status = 'expired' WHERE restaurant_id = ? AND status = 'active'",
+            &restaurant.id
+        )?,
         worker::query!(
             &db,
             "INSERT INTO subscriptions (id, restaurant_id, tier, price_da, status, starts_at, ends_at, created_at) VALUES (?, ?, 'pro', ?, 'active', ?, ?, ?)",
@@ -1283,6 +1629,7 @@ async fn handle_subscribe_pro(
     let updated = load_restaurant_by_id(&db, &restaurant.id)
         .await?
         .ok_or_else(|| ApiError::not_found("Restaurant not found"))?;
+    let updated = normalize_effective_panic(updated, &now);
 
     let subscription = Subscription {
         id: subscription_id,
@@ -1345,5 +1692,117 @@ mod tests {
             assert_eq!(err.status, 409);
             assert_eq!(err.code, "INVALID_TRANSITION");
         }
+    }
+
+    #[test]
+    fn discount_price_validation_rejects_invalid_values() {
+        assert_eq!(validate_discount_price(1000, None).unwrap(), None);
+        assert_eq!(validate_discount_price(1000, Some(750)).unwrap(), Some(750));
+
+        for bad in [Some(0), Some(-1), Some(1000), Some(1200)] {
+            let err = validate_discount_price(1000, bad).unwrap_err();
+            assert_eq!(err.status, 400);
+            assert_eq!(err.code, "INVALID_DISCOUNT");
+        }
+    }
+
+    #[test]
+    fn delivery_zone_validation_enforces_name_id_and_amounts() {
+        let zones = validate_delivery_zones(vec![
+            DeliveryZone {
+                id: " zone-1 ".to_string(),
+                name: "  باب الزوار  ".to_string(),
+                fee_da: 200,
+                min_order_da: Some(1000),
+                active: true,
+            },
+            DeliveryZone {
+                id: "zone-2".to_string(),
+                name: "الحراش".to_string(),
+                fee_da: 0,
+                min_order_da: None,
+                active: false,
+            },
+        ])
+        .unwrap();
+        assert_eq!(zones.len(), 2);
+        assert_eq!(zones[0].id, "zone-1");
+        assert_eq!(zones[0].name, "باب الزوار");
+
+        let invalid_cases = [
+            vec![DeliveryZone {
+                id: "empty-name".to_string(),
+                name: "   ".to_string(),
+                fee_da: 0,
+                min_order_da: None,
+                active: true,
+            }],
+            vec![DeliveryZone {
+                id: "   ".to_string(),
+                name: "A".to_string(),
+                fee_da: 0,
+                min_order_da: None,
+                active: true,
+            }],
+            vec![
+                DeliveryZone {
+                    id: "dup".to_string(),
+                    name: "A".to_string(),
+                    fee_da: 0,
+                    min_order_da: None,
+                    active: true,
+                },
+                DeliveryZone {
+                    id: " dup ".to_string(),
+                    name: "B".to_string(),
+                    fee_da: 100,
+                    min_order_da: None,
+                    active: true,
+                },
+            ],
+            vec![DeliveryZone {
+                id: "negative-fee".to_string(),
+                name: "A".to_string(),
+                fee_da: -1,
+                min_order_da: None,
+                active: true,
+            }],
+            vec![DeliveryZone {
+                id: "negative-min".to_string(),
+                name: "A".to_string(),
+                fee_da: 100,
+                min_order_da: Some(-5),
+                active: true,
+            }],
+        ];
+
+        for case in invalid_cases {
+            let err = validate_delivery_zones(case).unwrap_err();
+            assert_eq!(err.status, 400);
+            assert_eq!(err.code, "INVALID_DELIVERY_ZONE");
+        }
+    }
+
+    #[test]
+    fn effective_plan_requires_active_pro_subscription_and_downgrades_expired() {
+        let active = resolve_effective_plan(
+            Some("free"),
+            5.0,
+            Some("2027-01-01T00:00:00.000Z"),
+            5.0,
+        );
+        assert_eq!(active.tier, "pro");
+        assert_eq!(active.commission_rate, 0.0);
+        assert!(!active.stale_pro);
+
+        let expired = resolve_effective_plan(Some("pro"), 0.0, None, 7.5);
+        assert_eq!(expired.tier, "free");
+        assert_eq!(expired.commission_rate, 7.5);
+        assert!(expired.stale_pro);
+
+        let free = resolve_effective_plan(Some("free"), 4.0, None, 7.5);
+        assert_eq!(free.tier, "free");
+        assert_eq!(free.commission_rate, 4.0);
+        assert!(!free.stale_pro);
     }
 }
