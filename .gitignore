@@ -11,9 +11,15 @@ skill.md
 testsprite_tests/
 tools.json
 everything-claude-code
-package.json
-package-lock.json
+/package.json
+/package-lock.json
 
 # Build artifacts
 .next/
 tsconfig.tsbuildinfo
+
+# Local agent / visual editor tooling
+.omp/
+.impeccable/config.local.json
+.impeccable/live/
+app/.impeccable/

@@ -1,0 +1,97 @@
+use worker::*;
+
+pub mod auth;
+pub mod db;
+pub mod durable;
+pub mod error;
+pub mod models;
+pub mod routes;
+
+fn build_cors(env: &Env) -> Cors {
+    let allowed = auth::read_env_text(env, "ALLOWED_ORIGINS").unwrap_or_else(|| "*".to_string());
+
+    let origins: Vec<String> = if allowed.trim() == "*" {
+        vec!["*".to_string()]
+    } else {
+        allowed
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect()
+    };
+
+    Cors::default()
+        .with_origins(origins)
+        .with_methods(vec![
+            Method::Get,
+            Method::Post,
+            Method::Put,
+            Method::Patch,
+            Method::Delete,
+            Method::Options,
+        ])
+        .with_allowed_headers(vec!["Content-Type", "Authorization"])
+}
+
+#[event(fetch)]
+async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
+    let cors = build_cors(&env);
+
+    if req.method() == Method::Options {
+        return Response::empty()?.with_status(204).with_cors(&cors);
+    }
+
+    let router = Router::with_data(cors.clone())
+        .get_async("/api/health", routes::public::health)
+        // Auth
+        .get_async("/api/auth/providers", routes::auth::providers)
+        .get_async("/api/auth/google/start", routes::auth::google_start)
+        .get_async("/api/auth/google/callback", routes::auth::google_callback)
+        .post_async("/api/auth/otp/send", routes::auth::send_otp)
+        .post_async("/api/auth/otp/verify", routes::auth::verify_otp)
+        .get_async("/api/auth/me", routes::auth::get_me)
+        .patch_async("/api/auth/me", routes::auth::update_me)
+        // Public Catalog & Search
+        .get_async("/api/restaurants", routes::public::list_restaurants)
+        .get_async("/api/restaurants/:id", routes::public::get_restaurant)
+        .get_async("/api/flash-deals", routes::public::list_flash_deals)
+        .get_async("/api/search", routes::public::search)
+        // Customer Orders & Order Real-Time WebSocket
+        .post_async("/api/orders", routes::orders::create_order)
+        .get_async("/api/orders", routes::orders::list_my_orders)
+        .get_async("/api/orders/:id", routes::orders::get_order)
+        .post_async("/api/orders/:id/cancel", routes::orders::cancel_order)
+        .get_async("/api/orders/:id/ws", routes::orders::order_ws)
+        // Vendor Portal & Kitchen Real-Time WebSocket
+        .get_async("/api/vendor/overview", routes::vendor::overview)
+        .get_async("/api/vendor/kitchen/orders", routes::vendor::kitchen_orders)
+        .get_async("/api/vendor/kitchen/ws", routes::vendor::kitchen_ws)
+        .patch_async("/api/vendor/orders/:id/status", routes::vendor::update_order_status)
+        .patch_async("/api/vendor/panic", routes::vendor::update_panic_mode)
+        .get_async("/api/vendor/menu", routes::vendor::list_menu)
+        .post_async("/api/vendor/menu", routes::vendor::create_menu_item)
+        .patch_async("/api/vendor/menu/:id", routes::vendor::update_menu_item)
+        .delete_async("/api/vendor/menu/:id", routes::vendor::delete_menu_item)
+        .patch_async("/api/vendor/delivery", routes::vendor::update_delivery)
+        .patch_async("/api/vendor/settings", routes::vendor::update_settings)
+        .delete_async("/api/vendor/settings", routes::vendor::delete_restaurant)
+        .get_async("/api/vendor/earnings", routes::vendor::earnings)
+        .post_async("/api/vendor/payouts", routes::vendor::request_payout)
+        .post_async("/api/vendor/subscribe", routes::vendor::subscribe_pro)
+        // Admin Portal
+        .get_async("/api/admin/overview", routes::admin::overview)
+        .get_async("/api/admin/vendors", routes::admin::list_vendors)
+        .patch_async("/api/admin/vendors/:id", routes::admin::update_vendor)
+        .get_async("/api/admin/commissions", routes::admin::list_commissions)
+        .post_async("/api/admin/commissions/:id/collect", routes::admin::collect_commission)
+        .get_async("/api/admin/subscriptions", routes::admin::list_subscriptions)
+        .post_async("/api/admin/subscriptions", routes::admin::create_subscription)
+        .get_async("/api/admin/referrals", routes::admin::list_referrals)
+        .post_async("/api/admin/referrals/:id/approve", routes::admin::approve_referral)
+        .get_async("/api/admin/settings", routes::admin::get_settings)
+        .patch_async("/api/admin/settings", routes::admin::update_settings)
+        // Protected Seed Endpoint
+        .post_async("/api/admin/seed", routes::seed::seed_database);
+
+    router.run(req, env).await
+}

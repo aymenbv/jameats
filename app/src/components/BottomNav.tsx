@@ -2,12 +2,13 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Home, Search, ShoppingBag, User } from 'lucide-react'
+import { Home, Search, ShoppingBag, ReceiptText, User } from 'lucide-react'
 
 const navItems = [
     { icon: Home, label: 'الرئيسية', href: '/' },
     { icon: Search, label: 'بحث', href: '/search' },
     { icon: ShoppingBag, label: 'السلة', href: '/cart' },
+    { icon: ReceiptText, label: 'طلباتي', href: '/orders' },
     { icon: User, label: 'حسابي', href: '/profile' },
 ]
 
@@ -18,7 +19,7 @@ export function BottomNav() {
         <div className="fixed bottom-0 left-0 w-full z-50 safe-bottom px-6 pb-6 pointer-events-none">
             <nav className="pill-nav flex items-center justify-around py-3 px-2 max-w-sm mx-auto pointer-events-auto shadow-[var(--shadow-lg)]">
                 {navItems.map((item) => {
-                    const isActive = pathname === item.href
+                    const isActive = pathname === item.href || (item.href !== '/' && pathname.startsWith(item.href))
                     const Icon = item.icon
                     return (
                         <Link

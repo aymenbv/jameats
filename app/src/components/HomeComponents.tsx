@@ -1,47 +1,56 @@
 'use client'
 
+import { useEffect, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
-import { MapPin, Bell, Search, Filter } from 'lucide-react'
+import { Bell, Search, Filter } from 'lucide-react'
 
 interface HeaderProps {
     userName?: string
-    location?: string
     profileImage?: string
 }
 
 export function Header({
-    location = 'الجزائر العاصمة',
-    profileImage = 'https://lh3.googleusercontent.com/aida-public/AB6AXuB3cr5_S0Wace9t22s3APWNdMPpF-ElpWEy666hqyq3mY-8vE4dLmVXiPVknp7_UPs4HwoOIA9xJRTKSnsXJwC2kwzhpXhzXWjzjMKHa1FO4Jmx1vTwjUqs9LBdSulRFm0SySujXGBSqogFK5LW94OILmWIhFmrTkfTMAHiXAMq_2h_bZ3_8TJz7PpYEhOIv5R4xtPlxiBAaG3WBWZ-WYW41-DI32Hg_w6-b0JF-68vIBLD0FgI9prGFjXnyYDp__UgWBa97-cu8t0'
+    userName,
+    profileImage = '/icons/icon-192x192.png'
 }: HeaderProps) {
     return (
         <header className="flex items-center justify-between px-6 py-4 sticky top-0 z-30 glass w-full">
             {/* Profile */}
-            <Link href="/profile" className="transition-transform hover:scale-105 active:scale-95 group">
+            <Link
+                href="/profile"
+                aria-label={userName ? `حساب ${userName}` : 'الملف الشخصي'}
+                className="flex items-center gap-2 transition-transform hover:scale-105 active:scale-95 group"
+            >
                 <div className="h-11 w-11 rounded-[1.2rem] overflow-hidden relative border border-[var(--border)] shadow-sm group-hover:shadow-md transition-shadow">
                     <Image
                         src={profileImage}
-                        alt="Profile"
+                        alt={userName || 'Profile'}
                         fill
                         className="object-cover"
                     />
                 </div>
+                {userName && (
+                    <span className="hidden sm:inline max-w-[90px] truncate text-xs font-bold text-[var(--text-primary)]">
+                        {userName}
+                    </span>
+                )}
             </Link>
 
-            {/* Logo + Location */}
+            {/* Logo */}
             <div className="flex flex-col items-center">
                 <span className="text-xl font-bold font-drama italic tracking-tight text-[var(--text-primary)]">JamEats</span>
-                <div className="flex items-center gap-1.5 text-[var(--text-muted)] mt-0.5 bg-[var(--surface)] px-2 py-0.5 rounded-full border border-[var(--border-light)]">
-                    <MapPin size={12} className="text-[var(--primary)]" />
-                    <span className="text-[10px] font-medium tracking-wide">{location}</span>
-                </div>
             </div>
 
             {/* Notifications */}
-            <button className="relative h-11 w-11 rounded-[1.2rem] flex items-center justify-center bg-[var(--surface)] border border-[var(--border)] transition-all hover:bg-[var(--background)] hover:scale-105 hover:shadow-sm active:scale-95">
+            <Link
+                href="/orders"
+                aria-label="الطلبات والإشعارات"
+                className="relative h-11 w-11 rounded-[1.2rem] flex items-center justify-center bg-[var(--surface)] border border-[var(--border)] transition-all hover:bg-[var(--background)] hover:scale-105 hover:shadow-sm active:scale-95"
+            >
                 <Bell size={20} className="text-[var(--text-secondary)]" />
-                <span className="absolute top-2.5 right-2.5 h-2 w-2 bg-[var(--primary)] rounded-full border border-[var(--surface)] animate-pulse" />
-            </button>
+                <span className="absolute top-2.5 right-2.5 h-2 w-2 bg-[var(--primary)] rounded-full border border-[var(--surface)]" />
+            </Link>
         </header>
     )
 }
@@ -51,17 +60,24 @@ interface GreetingProps {
 }
 
 export function Greeting({ userName = 'أحمد' }: GreetingProps) {
-    const getGreeting = () => {
-        const hour = new Date().getHours()
-        if (hour < 12) return 'صباح الخير'
-        if (hour < 18) return 'مساء الخير'
-        return 'مساء النور'
-    }
+    // Neutral initial greeting keeps SSR and the first client render identical;
+    // the time-of-day greeting is applied after mount on the client only.
+    const [greeting, setGreeting] = useState('أهلاً')
+
+    useEffect(() => {
+        const timer = window.setTimeout(() => {
+            const hour = new Date().getHours()
+            if (hour < 12) setGreeting('صباح الخير')
+            else if (hour < 18) setGreeting('مساء الخير')
+            else setGreeting('مساء النور')
+        }, 0)
+        return () => clearTimeout(timer)
+    }, [])
 
     return (
         <section className="px-6 pt-6 pb-2 relative z-10">
             <h1 className="text-3xl font-bold text-[var(--text-primary)] font-drama tracking-tight">
-                {getGreeting()}، <br />
+                {greeting}، <br />
                 <span className="text-[var(--primary)] italic">{userName}</span>
             </h1>
             <p className="text-[var(--text-muted)] text-sm mt-2 font-medium">ماذا يقدم لنا الطهاة اليوم؟</p>
@@ -85,30 +101,46 @@ export function SearchBar() {
     )
 }
 
-const categories = [
-    { label: 'الكل', active: true },
-    { label: 'برغر', active: false },
-    { label: 'بيتزا', active: false },
-    { label: 'شاورما', active: false },
-    { label: 'آسيوي', active: false },
-    { label: 'حلويات', active: false },
-]
+const DEFAULT_CATEGORIES = ['الكل', 'برغر', 'بيتزا', 'شاورما', 'آسيوي', 'حلويات']
 
-export function CategoryFilters() {
+export interface CategoryFiltersProps {
+    categories?: string[]
+    selectedCategory?: string
+    onSelectCategory?: (category: string) => void
+}
+
+export function CategoryFilters({
+    categories = DEFAULT_CATEGORIES,
+    selectedCategory,
+    onSelectCategory,
+}: CategoryFiltersProps = {}) {
+    const [localSelected, setLocalSelected] = useState(categories[0] ?? 'الكل')
+    const isControlled = selectedCategory !== undefined
+    const activeCategory = isControlled ? selectedCategory : localSelected
+
     return (
         <section className="px-6 py-2 relative z-10">
             <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-2 pt-1 -mx-6 px-6">
-                {categories.map((cat, idx) => (
-                    <button
-                        key={idx}
-                        className={`px-5 py-2.5 rounded-full shrink-0 text-sm font-bold transition-all duration-300 hover:scale-105 active:scale-95 shadow-sm ${cat.active
-                            ? 'bg-[var(--text-primary)] text-[var(--background)]'
-                            : 'bg-[var(--surface)] text-[var(--text-secondary)] border border-[var(--border)] hover:border-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                            }`}
-                    >
-                        {cat.label}
-                    </button>
-                ))}
+                {categories.map((category) => {
+                    const isActive = category === activeCategory
+                    return (
+                        <button
+                            key={category}
+                            type="button"
+                            aria-pressed={isActive}
+                            onClick={() => {
+                                if (!isControlled) setLocalSelected(category)
+                                onSelectCategory?.(category)
+                            }}
+                            className={`px-5 py-2.5 rounded-full shrink-0 text-sm font-bold transition-all duration-300 hover:scale-105 active:scale-95 shadow-sm ${isActive
+                                ? 'bg-[var(--text-primary)] text-[var(--background)]'
+                                : 'bg-[var(--surface)] text-[var(--text-secondary)] border border-[var(--border)] hover:border-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                                }`}
+                        >
+                            {category}
+                        </button>
+                    )
+                })}
             </div>
         </section>
     )

@@ -3,25 +3,20 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev --webpack",
-    "build": "next build --webpack",
+    "dev": "next dev",
+    "build": "next build",
     "start": "next start",
     "lint": "eslint"
   },
   "dependencies": {
     "@gsap/react": "^2.1.2",
-    "@types/leaflet": "^1.9.21",
-    "firebase": "^12.11.0",
     "framer-motion": "^12.34.3",
     "fuse.js": "^7.1.0",
     "gsap": "^3.14.2",
-    "leaflet": "^1.9.4",
     "lucide-react": "^0.575.0",
     "next": "16.1.6",
-    "next-pwa": "^5.6.0",
     "react": "19.2.3",
     "react-dom": "19.2.3",
-    "react-leaflet": "^5.0.0",
     "zustand": "^5.0.11"
   },
   "devDependencies": {
