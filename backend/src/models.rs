@@ -17,7 +17,7 @@ impl UserRole {
         }
     }
 
-    pub fn from_str(value: &str) -> Option<Self> {
+    pub fn parse(value: &str) -> Option<Self> {
         match value {
             "customer" => Some(Self::Customer),
             "vendor" => Some(Self::Vendor),
@@ -50,7 +50,7 @@ impl OrderStatus {
         }
     }
 
-    pub fn from_str(value: &str) -> Option<Self> {
+    pub fn parse(value: &str) -> Option<Self> {
         match value {
             "pending" => Some(Self::Pending),
             "accepted" => Some(Self::Accepted),

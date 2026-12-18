@@ -858,7 +858,7 @@ async fn handle_update_order_status(
     }
     let current_order = row.into_order_with_restaurant(Some(&restaurant))?;
 
-    let next = OrderStatus::from_str(payload.status.trim()).ok_or_else(|| {
+    let next = OrderStatus::parse(payload.status.trim()).ok_or_else(|| {
         ApiError::bad_request(
             "INVALID_STATUS",
             format!("Unknown order status: {}", payload.status),

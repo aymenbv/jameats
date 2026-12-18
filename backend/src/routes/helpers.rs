@@ -238,7 +238,7 @@ impl OrderRow {
         self,
         restaurant: Option<&Restaurant>,
     ) -> ApiResult<Order> {
-        let status = OrderStatus::from_str(&self.status)
+        let status = OrderStatus::parse(&self.status)
             .ok_or_else(|| ApiError::internal(format!("Unknown order status '{}'", self.status)))?;
         let items: Vec<OrderItem> = serde_json::from_str(&self.items_json)
             .map_err(|e| ApiError::internal(format!("Invalid items_json for order {}: {e}", self.id)))?;

@@ -229,7 +229,7 @@ struct ReferralRow {
 
 impl ReferralRow {
     fn to_json(&self) -> ApiResult<Value> {
-        let role = UserRole::from_str(&self.referrer_role).ok_or_else(|| {
+        let role = UserRole::parse(&self.referrer_role).ok_or_else(|| {
             ApiError::internal(format!(
                 "Invalid referrer_role '{}' on referral {}",
                 self.referrer_role, self.id
@@ -1222,7 +1222,7 @@ async fn list_commissions_inner(req: &Request, ctx: &RouteContext<Cors>) -> ApiR
              FROM commissions",
         )
         .bind(&[])?;
-    let mut sql = format!("{COMMISSION_SELECT}");
+    let mut sql = COMMISSION_SELECT.to_string();
     if let Some(condition) = filter.sql_condition() {
         sql.push_str(" WHERE ");
         sql.push_str(condition);
@@ -2221,7 +2221,7 @@ async fn load_admin_deal_by_id(db: &D1Database, id: &str) -> ApiResult<Option<Fl
     let Some(row) = row else {
         return Ok(None);
     };
-    let mut items_map = load_deal_items_map(db, &[row.id.clone()]).await?;
+    let mut items_map = load_deal_items_map(db, std::slice::from_ref(&row.id)).await?;
     let items = items_map
         .remove(&row.id)
         .unwrap_or_default()

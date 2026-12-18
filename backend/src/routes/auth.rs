@@ -225,7 +225,7 @@ async fn send_sms_otp(env: &Env, phone: &str, code: &str) -> ApiResult<()> {
 }
 
 fn row_to_user(row: UserRow) -> ApiResult<User> {
-    let role = UserRole::from_str(&row.role)
+    let role = UserRole::parse(&row.role)
         .ok_or_else(|| ApiError::internal("Invalid user role stored in database"))?;
     let preferences = row
         .preferences
@@ -715,10 +715,55 @@ fn percent_encode(input: &str) -> String {
     out
 }
 
+const OAUTH_NONCE_COOKIE_NAME: &str = "jameats_oauth_nonce";
+
+fn is_https_request(req: &Request) -> bool {
+    req.url()
+        .map(|u| u.scheme().eq_ignore_ascii_case("https"))
+        .unwrap_or(true)
+}
+
+fn build_oauth_nonce_cookie(nonce: &str, max_age_secs: i64, secure: bool) -> String {
+    let mut cookie = format!(
+        "{OAUTH_NONCE_COOKIE_NAME}={nonce}; Path=/api/auth/google/callback; HttpOnly; SameSite=Lax; Max-Age={max_age_secs}"
+    );
+    if secure {
+        cookie.push_str("; Secure");
+    }
+    cookie
+}
+
+fn extract_cookie_value(cookie_header: &str, name: &str) -> Option<String> {
+    for part in cookie_header.split(';') {
+        let trimmed = part.trim();
+        let Some((k, v)) = trimmed.split_once('=') else {
+            continue;
+        };
+        if k.trim() == name {
+            let value = v.trim();
+            if !value.is_empty() {
+                return Some(value.to_string());
+            }
+        }
+    }
+    None
+}
+
 fn redirect_response(location: &str, cors: &Cors) -> worker::Result<Response> {
+    redirect_response_with_cookie(location, None, cors)
+}
+
+fn redirect_response_with_cookie(
+    location: &str,
+    set_cookie: Option<&str>,
+    cors: &Cors,
+) -> worker::Result<Response> {
     let headers = Headers::new();
     headers.set("Location", location)?;
     headers.set("Cache-Control", "no-store")?;
+    if let Some(cookie) = set_cookie {
+        headers.set("Set-Cookie", cookie)?;
+    }
     Response::empty()?
         .with_status(302)
         .with_headers(headers)
@@ -753,8 +798,8 @@ pub async fn google_start(req: Request, ctx: RouteContext<Cors>) -> worker::Resu
         Err(_) => return redirect_response("/login?google_error=oauth_config_error", &ctx.data),
     };
 
-    let state = match sign_oauth_state(&role, &next, &ctx.env) {
-        Ok(s) => s,
+    let (state, nonce) = match sign_oauth_state(&role, &next, &ctx.env) {
+        Ok(pair) => pair,
         Err(_) => return redirect_response("/login?google_error=state_sign_failed", &ctx.data),
     };
 
@@ -765,7 +810,12 @@ pub async fn google_start(req: Request, ctx: RouteContext<Cors>) -> worker::Resu
         percent_encode("openid email profile"),
         percent_encode(&state),
     );
-    redirect_response(&auth_url, &ctx.data)
+    let cookie = build_oauth_nonce_cookie(
+        &nonce,
+        crate::auth::OAUTH_STATE_TTL_SECS,
+        is_https_request(&req),
+    );
+    redirect_response_with_cookie(&auth_url, Some(&cookie), &ctx.data)
 }
 
 async fn exchange_google_code(
@@ -875,6 +925,15 @@ async fn google_callback_impl(req: &Request, env: &Env) -> ApiResult<(String, St
         .ok_or_else(|| ApiError::bad_request("MISSING_STATE", "Missing OAuth state"))?;
 
     let state = verify_oauth_state(&state_raw, env)?;
+    let cookie_header = req.headers().get("Cookie")?.unwrap_or_default();
+    let cookie_nonce = extract_cookie_value(&cookie_header, OAUTH_NONCE_COOKIE_NAME)
+        .ok_or_else(|| ApiError::bad_request("INVALID_OAUTH_STATE", "Missing OAuth state cookie"))?;
+    if !constant_time_eq(cookie_nonce.as_bytes(), state.nonce.as_bytes()) {
+        return Err(ApiError::bad_request(
+            "INVALID_OAUTH_STATE",
+            "OAuth state cookie mismatch",
+        ));
+    }
     let (client_id, client_secret) = google_oauth_config(env)
         .ok_or_else(|| ApiError::internal("Google OAuth is not configured"))?;
     let redirect_uri = resolve_google_redirect_uri(req, env)?;
@@ -993,6 +1052,7 @@ async fn google_callback_impl(req: &Request, env: &Env) -> ApiResult<(String, St
 }
 
 pub async fn google_callback(req: Request, ctx: RouteContext<Cors>) -> worker::Result<Response> {
+    let clear_cookie = build_oauth_nonce_cookie("", 0, is_https_request(&req));
     match google_callback_impl(&req, &ctx.env).await {
         Ok((token, next)) => {
             let mut hash = format!("google_token={}", percent_encode(&token));
@@ -1000,7 +1060,11 @@ pub async fn google_callback(req: Request, ctx: RouteContext<Cors>) -> worker::R
                 hash.push_str("&next=");
                 hash.push_str(&percent_encode(&next));
             }
-            redirect_response(&format!("/login#{hash}"), &ctx.data)
+            redirect_response_with_cookie(
+                &format!("/login#{hash}"),
+                Some(&clear_cookie),
+                &ctx.data,
+            )
         }
         Err(err) => {
             worker::console_error!(
@@ -1010,7 +1074,11 @@ pub async fn google_callback(req: Request, ctx: RouteContext<Cors>) -> worker::R
                 err.message
             );
             let code = percent_encode(err.code);
-            redirect_response(&format!("/login?google_error={code}"), &ctx.data)
+            redirect_response_with_cookie(
+                &format!("/login?google_error={code}"),
+                Some(&clear_cookie),
+                &ctx.data,
+            )
         }
     }
 }
@@ -1788,9 +1856,9 @@ async fn apply_referral_impl(req: &mut Request, env: &Env) -> ApiResult<ApplyRef
         ));
     }
 
-    let referrer_role = UserRole::from_str(&referrer_row.role)
+    let referrer_role = UserRole::parse(&referrer_row.role)
         .ok_or_else(|| ApiError::internal("Invalid referrer role stored in database"))?;
-    let referred_role = UserRole::from_str(&user_row.role)
+    let referred_role = UserRole::parse(&user_row.role)
         .ok_or_else(|| ApiError::internal("Invalid user role stored in database"))?;
 
     let (customer_reward_da, vendor_free_months) = load_referral_settings(&db).await?;
@@ -1887,8 +1955,9 @@ pub async fn apply_referral(mut req: Request, ctx: RouteContext<Cors>) -> worker
 #[cfg(test)]
 mod tests {
     use super::{
-        extract_whatsapp_verify_code, normalize_referral_code, normalize_wa_business_phone,
-        resolve_referral_reward, sanitize_next_path, UserRole,
+        build_oauth_nonce_cookie, extract_cookie_value, extract_whatsapp_verify_code,
+        normalize_referral_code, normalize_wa_business_phone, resolve_referral_reward,
+        sanitize_next_path, UserRole, OAUTH_NONCE_COOKIE_NAME,
     };
 
     #[test]
@@ -2007,5 +2076,35 @@ mod tests {
             resolve_referral_reward(&UserRole::Customer, &UserRole::Customer, 750, 2);
         assert_eq!(rtype, "credit_500_da");
         assert_eq!(label, "750 نقطة ولاء");
+    }
+
+    #[test]
+    fn oauth_nonce_cookie_builds_and_parses_cleanly() {
+        let secure_cookie = build_oauth_nonce_cookie("abc123", 600, true);
+        assert!(secure_cookie.contains("jameats_oauth_nonce=abc123"));
+        assert!(secure_cookie.contains("HttpOnly"));
+        assert!(secure_cookie.contains("SameSite=Lax"));
+        assert!(secure_cookie.contains("Secure"));
+        assert!(secure_cookie.contains("Path=/api/auth/google/callback"));
+
+        let dev_cookie = build_oauth_nonce_cookie("abc123", 600, false);
+        assert!(!dev_cookie.contains("Secure"));
+
+        let clear_cookie = build_oauth_nonce_cookie("", 0, true);
+        assert!(clear_cookie.contains("Max-Age=0"));
+
+        assert_eq!(
+            extract_cookie_value(
+                "foo=bar; jameats_oauth_nonce=deadbeef01; theme=dark",
+                OAUTH_NONCE_COOKIE_NAME
+            )
+            .as_deref(),
+            Some("deadbeef01")
+        );
+        assert_eq!(
+            extract_cookie_value("foo=bar; jameats_oauth_nonce=", OAUTH_NONCE_COOKIE_NAME),
+            None
+        );
+        assert_eq!(extract_cookie_value("", OAUTH_NONCE_COOKIE_NAME), None);
     }
 }

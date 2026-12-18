@@ -9,7 +9,7 @@
  *  - Cross-origin requests (images, APIs) are never intercepted.
  */
 
-const CACHE_VERSION = 'jameats-v5';
+const CACHE_VERSION = 'jameats-v6';
 const SHELL_URLS = [
   '/',
   '/offline',
@@ -20,6 +20,13 @@ const SHELL_URLS = [
 ];
 const OFFLINE_URL = '/offline';
 const OFFLINE_ASSET_RE = /\/_next\/static\/[^"'\\\s<>()]+/g;
+const NO_CACHE_NAV_PREFIXES = ['/admin', '/vendor', '/orders', '/profile', '/cart', '/login'];
+
+function isProtectedNavPath(pathname) {
+  return NO_CACHE_NAV_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  );
+}
 
 async function precacheUrl(cache, url) {
   try {
@@ -95,12 +102,13 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
 
-  // App navigations: network first, fall back to cache, then offline page.
+  // App navigations: network first, fall back to cache (public routes only), then offline page.
   if (request.mode === 'navigate') {
+    const protectedNav = isProtectedNavPath(url.pathname);
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (response.ok && response.type === 'basic') {
+          if (!protectedNav && response.ok && response.type === 'basic') {
             const copy = response.clone();
             caches
               .open(CACHE_VERSION)
@@ -111,8 +119,10 @@ self.addEventListener('fetch', (event) => {
         })
         .catch(async () => {
           const cache = await caches.open(CACHE_VERSION);
-          const cached = await cache.match(request);
-          if (cached) return cached;
+          if (!protectedNav) {
+            const cached = await cache.match(request);
+            if (cached) return cached;
+          }
           const offline = await cache.match(OFFLINE_URL);
           if (offline) return offline;
           return new Response('Offline', {

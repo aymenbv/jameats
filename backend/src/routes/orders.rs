@@ -101,6 +101,10 @@ const STOCK_COMPENSATE_SQL: &str = concat!(
 
 const EARTH_RADIUS_KM: f64 = 6371.0;
 const MAX_DELIVERY_NOTES_CHARS: usize = 300;
+const MAX_ITEM_NOTES_CHARS: usize = 200;
+const MAX_ORDER_ITEMS: usize = 50;
+const MAX_ITEM_QUANTITY: i64 = 99;
+const MAX_ORDER_BODY_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Deserialize)]
 struct CreateOrderRequest {
@@ -163,13 +167,73 @@ struct PricedLine {
     quantity: i64,
 }
 
-fn calculate_subtotal(lines: &[PricedLine]) -> i64 {
-    lines
-        .iter()
-        .map(|line| {
-            effective_unit_price(line.price_da, line.discount_price_da) * line.quantity
-        })
-        .sum()
+fn calculate_subtotal(lines: &[PricedLine]) -> ApiResult<i64> {
+    let mut total: i64 = 0;
+    for line in lines {
+        let unit = effective_unit_price(line.price_da, line.discount_price_da);
+        let line_total = unit.checked_mul(line.quantity).ok_or_else(|| {
+            ApiError::bad_request("ORDER_TOTAL_OVERFLOW", "إجمالي الطلب يتجاوز الحد المسموح")
+        })?;
+        total = total.checked_add(line_total).ok_or_else(|| {
+            ApiError::bad_request("ORDER_TOTAL_OVERFLOW", "إجمالي الطلب يتجاوز الحد المسموح")
+        })?;
+    }
+    Ok(total)
+}
+
+fn validate_order_items_limits(items: &[CreateOrderItem]) -> ApiResult<()> {
+    if items.is_empty() {
+        return Err(ApiError::bad_request(
+            "EMPTY_ORDER",
+            "Order must contain at least one item",
+        ));
+    }
+    if items.len() > MAX_ORDER_ITEMS {
+        return Err(ApiError::bad_request(
+            "TOO_MANY_ITEMS",
+            format!("لا يمكن أن يتجاوز الطلب {MAX_ORDER_ITEMS} سطراً"),
+        ));
+    }
+    let mut totals_by_item: HashMap<&str, i64> = HashMap::with_capacity(items.len());
+    for entry in items {
+        if entry.menu_item_id.trim().is_empty() {
+            return Err(ApiError::bad_request(
+                "INVALID_ITEM",
+                "menu_item_id is required",
+            ));
+        }
+        if !(1..=MAX_ITEM_QUANTITY).contains(&entry.quantity) {
+            return Err(ApiError::bad_request(
+                "INVALID_QUANTITY",
+                format!("الكمية لكل صنف يجب أن تكون بين 1 و{MAX_ITEM_QUANTITY}"),
+            ));
+        }
+        if let Some(notes) = entry.notes.as_deref() {
+            if notes.trim().chars().count() > MAX_ITEM_NOTES_CHARS {
+                return Err(ApiError::bad_request(
+                    "INVALID_ITEM_NOTES",
+                    format!("ملاحظات الصنف يجب ألا تتجاوز {MAX_ITEM_NOTES_CHARS} حرف"),
+                ));
+            }
+        }
+        let acc = totals_by_item
+            .entry(entry.menu_item_id.as_str())
+            .or_insert(0);
+        let next = acc.checked_add(entry.quantity).ok_or_else(|| {
+            ApiError::bad_request(
+                "INVALID_QUANTITY",
+                format!("الكمية الإجمالية لكل صنف يجب ألا تتجاوز {MAX_ITEM_QUANTITY}"),
+            )
+        })?;
+        if next > MAX_ITEM_QUANTITY {
+            return Err(ApiError::bad_request(
+                "INVALID_QUANTITY",
+                format!("الكمية الإجمالية لكل صنف يجب ألا تتجاوز {MAX_ITEM_QUANTITY}"),
+            ));
+        }
+        *acc = next;
+    }
+    Ok(())
 }
 
 fn calculate_delivery_fee(
@@ -475,7 +539,14 @@ fn order_access_allowed(row: &OrderRow, claims: &AuthClaims) -> bool {
 async fn create_order_inner(req: Request, ctx: &RouteContext<Cors>) -> ApiResult<Response> {
     let claims = require_auth(&req, &ctx.env)?;
     let mut req = req;
-    let payload: CreateOrderRequest = req.json().await?;
+    let body_text = req.text().await?;
+    if body_text.len() > MAX_ORDER_BODY_BYTES {
+        return Err(ApiError::payload_too_large(
+            "PAYLOAD_TOO_LARGE",
+            "حجم الطلب يتجاوز الحد الأقصى المسموح به",
+        ));
+    }
+    let payload: CreateOrderRequest = serde_json::from_str(&body_text)?;
 
     if payload.restaurant_id.trim().is_empty() {
         return Err(ApiError::bad_request(
@@ -483,20 +554,7 @@ async fn create_order_inner(req: Request, ctx: &RouteContext<Cors>) -> ApiResult
             "restaurant_id is required",
         ));
     }
-    if payload.items.is_empty() {
-        return Err(ApiError::bad_request(
-            "EMPTY_ORDER",
-            "Order must contain at least one item",
-        ));
-    }
-    for entry in &payload.items {
-        if entry.quantity <= 0 {
-            return Err(ApiError::bad_request(
-                "INVALID_QUANTITY",
-                "Item quantity must be greater than zero",
-            ));
-        }
-    }
+    validate_order_items_limits(&payload.items)?;
 
     let db = get_db(&ctx.env)?;
     let now = now_iso();
@@ -607,9 +665,15 @@ async fn create_order_inner(req: Request, ctx: &RouteContext<Cors>) -> ApiResult
         if !requested_totals.contains_key(&entry.menu_item_id) {
             item_order.push(entry.menu_item_id.clone());
         }
-        *requested_totals
+        let acc = requested_totals
             .entry(entry.menu_item_id.clone())
-            .or_insert(0) += entry.quantity;
+            .or_insert(0);
+        *acc = acc.checked_add(entry.quantity).ok_or_else(|| {
+            ApiError::bad_request(
+                "INVALID_QUANTITY",
+                format!("الكمية الإجمالية لكل صنف يجب ألا تتجاوز {MAX_ITEM_QUANTITY}"),
+            )
+        })?;
     }
 
     for item_id in &item_order {
@@ -650,11 +714,16 @@ async fn create_order_inner(req: Request, ctx: &RouteContext<Cors>) -> ApiResult
             name_ar: item.name_ar.clone(),
             quantity: entry.quantity,
             price_da: effective_unit_price(item.price_da, item.discount_price_da),
-            notes: entry.notes.clone(),
+            notes: entry
+                .notes
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string),
         });
     }
 
-    let subtotal_da = calculate_subtotal(&priced_lines);
+    let subtotal_da = calculate_subtotal(&priced_lines)?;
     let active_deals = load_active_deals_for_restaurant(&db, &restaurant.id, &now).await?;
     let flash_summary =
         compute_order_flash_discounts(&requested_totals, &item_order, &menu_items, &active_deals);
@@ -683,7 +752,9 @@ async fn create_order_inner(req: Request, ctx: &RouteContext<Cors>) -> ApiResult
     } else {
         (None, 0)
     };
-    let total_da = net_subtotal_da + delivery_fee_da;
+    let total_da = net_subtotal_da.checked_add(delivery_fee_da).ok_or_else(|| {
+        ApiError::bad_request("ORDER_TOTAL_OVERFLOW", "إجمالي الطلب يتجاوز الحد المسموح")
+    })?;
 
     let items_json = serde_json::to_string(&order_items)?;
     let delivery_location_json = match &delivery_location {
@@ -1147,8 +1218,8 @@ mod tests {
                 quantity: 1,
             },
         ];
-        assert_eq!(calculate_subtotal(&lines), 1350);
-        assert_eq!(calculate_subtotal(&[]), 0);
+        assert_eq!(calculate_subtotal(&lines).unwrap(), 1350);
+        assert_eq!(calculate_subtotal(&[]).unwrap(), 0);
     }
 
     #[test]
@@ -1164,7 +1235,7 @@ mod tests {
             discount_price_da: Some(600),
             quantity: 2,
         }];
-        assert_eq!(calculate_subtotal(&lines), 1000);
+        assert_eq!(calculate_subtotal(&lines).unwrap(), 1000);
     }
 
     #[test]
@@ -1340,5 +1411,66 @@ mod tests {
         let err = sanitize_delivery_notes(Some(&over_limit)).unwrap_err();
         assert_eq!(err.status, 400);
         assert_eq!(err.code, "INVALID_DELIVERY_NOTES");
+    }
+
+    #[test]
+    fn order_items_limits_and_overflow_are_enforced() {
+        assert_eq!(
+            validate_order_items_limits(&[]).unwrap_err().code,
+            "EMPTY_ORDER"
+        );
+
+        let too_many: Vec<CreateOrderItem> = (0..=MAX_ORDER_ITEMS)
+            .map(|i| CreateOrderItem {
+                menu_item_id: format!("item-{i}"),
+                quantity: 1,
+                notes: None,
+            })
+            .collect();
+        assert_eq!(
+            validate_order_items_limits(&too_many).unwrap_err().code,
+            "TOO_MANY_ITEMS"
+        );
+
+        let bad_qty = [CreateOrderItem {
+            menu_item_id: "item-1".to_string(),
+            quantity: MAX_ITEM_QUANTITY + 1,
+            notes: None,
+        }];
+        assert_eq!(
+            validate_order_items_limits(&bad_qty).unwrap_err().code,
+            "INVALID_QUANTITY"
+        );
+
+        // Duplicate lines for the same item cannot exceed MAX_ITEM_QUANTITY in aggregate
+        let dup_over = [
+            CreateOrderItem {
+                menu_item_id: "item-1".to_string(),
+                quantity: 60,
+                notes: None,
+            },
+            CreateOrderItem {
+                menu_item_id: "item-1".to_string(),
+                quantity: 40,
+                notes: None,
+            },
+        ];
+        assert_eq!(
+            validate_order_items_limits(&dup_over).unwrap_err().code,
+            "INVALID_QUANTITY"
+        );
+
+        // Overflow protection in calculate_subtotal
+        let overflow_lines = [
+            PricedLine {
+                price_da: i64::MAX / 2,
+                discount_price_da: None,
+                quantity: 3,
+            },
+        ];
+        assert_eq!(
+            calculate_subtotal(&overflow_lines).unwrap_err().code,
+            "ORDER_TOTAL_OVERFLOW"
+        );
     }
 }

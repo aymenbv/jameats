@@ -76,11 +76,25 @@ impl ApiError {
         }
     }
 
+    pub fn payload_too_large(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            status: 413,
+            code,
+            message: message.into(),
+            details: None,
+        }
+    }
+
     pub fn internal(message: impl Into<String>) -> Self {
+        let detail = message.into();
+        #[cfg(target_arch = "wasm32")]
+        worker::console_error!("[api] internal error: {}", detail);
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = detail;
         Self {
             status: 500,
             code: "INTERNAL_ERROR",
-            message: message.into(),
+            message: "حدث خطأ داخلي في الخادم، يرجى المحاولة لاحقاً".to_string(),
             details: None,
         }
     }
@@ -95,11 +109,21 @@ impl ApiError {
     }
 
     pub fn into_response(self, cors: &Cors) -> worker::Result<Response> {
+        let safe_message = if self.status == 500 {
+            "حدث خطأ داخلي في الخادم، يرجى المحاولة لاحقاً"
+        } else {
+            self.message.as_str()
+        };
+        let safe_details = if self.status == 500 {
+            None
+        } else {
+            self.details
+        };
         let body = ErrorEnvelope {
             error: ErrorBody {
                 code: self.code,
-                message: &self.message,
-                details: &self.details,
+                message: safe_message,
+                details: &safe_details,
             },
         };
         let mut resp = Response::from_json(&body)?;
@@ -110,14 +134,20 @@ impl ApiError {
 
 impl From<worker::Error> for ApiError {
     fn from(err: worker::Error) -> Self {
+        #[cfg(target_arch = "wasm32")]
         worker::console_error!("[api] worker error: {}", err);
-        Self::internal("Internal server error")
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = err;
+        Self::internal("worker error")
     }
 }
 
 impl From<serde_json::Error> for ApiError {
     fn from(err: serde_json::Error) -> Self {
+        #[cfg(target_arch = "wasm32")]
         worker::console_error!("[api] JSON error: {}", err);
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = err;
         Self::bad_request("INVALID_JSON", "Invalid JSON payload")
     }
 }
@@ -128,4 +158,19 @@ pub fn json_ok<T: Serialize>(data: &T, status: u16, cors: &Cors) -> worker::Resu
     let mut resp = Response::from_json(data)?;
     resp = resp.with_status(status);
     resp.with_cors(cors)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ApiError;
+
+    #[test]
+    fn internal_errors_redact_sensitive_details() {
+        let err = ApiError::internal("D1_ERROR: UNIQUE constraint failed: users.email row_id=99");
+        assert_eq!(err.status, 500);
+        assert_eq!(err.code, "INTERNAL_ERROR");
+        assert!(!err.message.contains("D1_ERROR"));
+        assert!(!err.message.contains("users.email"));
+        assert!(err.details.is_none());
+    }
 }

@@ -123,13 +123,21 @@ pub fn verify_ws_ticket(ticket: &str, env: &Env) -> ApiResult<AuthClaims> {
     verify_ws_ticket_with_secret(ticket, &secret, now_unix_secs())
 }
 
-pub fn sign_oauth_state(role: &UserRole, next: &str, env: &Env) -> ApiResult<String> {
+pub fn sign_oauth_state(role: &UserRole, next: &str, env: &Env) -> ApiResult<(String, String)> {
     let secret = jwt_secret(env)?;
     let mut nonce_bytes = [0u8; 16];
     getrandom::getrandom(&mut nonce_bytes)
         .map_err(|e| ApiError::internal(format!("OAuth nonce generation failed: {e}")))?;
     let nonce = hex::encode(nonce_bytes);
-    sign_oauth_state_with_secret(role, next, &nonce, &secret, now_unix_secs(), OAUTH_STATE_TTL_SECS)
+    let state = sign_oauth_state_with_secret(
+        role,
+        next,
+        &nonce,
+        &secret,
+        now_unix_secs(),
+        OAUTH_STATE_TTL_SECS,
+    )?;
+    Ok((state, nonce))
 }
 
 pub fn verify_oauth_state(state: &str, env: &Env) -> ApiResult<OAuthStateClaims> {

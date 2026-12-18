@@ -380,7 +380,7 @@ pub fn validate_deal_plan(
         }
         let pct = (((item.price_da - entry.deal_price_da) as f64 / item.price_da as f64) * 100.0)
             .round() as i64;
-        if pct < MIN_ITEM_DISCOUNT_PERCENT || pct > MAX_ITEM_DISCOUNT_PERCENT {
+        if !(MIN_ITEM_DISCOUNT_PERCENT..=MAX_ITEM_DISCOUNT_PERCENT).contains(&pct) {
             return Err(ApiError::bad_request(
                 "INVALID_DEAL_PRICE",
                 format!(
