@@ -17,6 +17,7 @@ import {
     requestVendorPayout,
     subscribeVendorPro,
 } from '@/lib/api/client'
+import { formatArabicDate as formatDate, formatDa, PAYOUT_STATUS_META } from '@/lib/format'
 import type { PayoutRequest, SubscriptionTier } from '@/lib/types'
 
 type EarningsPeriod = 'week' | 'month' | 'year'
@@ -45,30 +46,6 @@ const PERIOD_OPTIONS = [
     { value: 'month', label: 'شهر' },
     { value: 'year', label: 'سنة' },
 ] as const
-
-const PAYOUT_STATUS_LABELS: Record<PayoutRequest['status'], string> = {
-    pending: 'قيد المراجعة',
-    approved: 'موافق عليه',
-    paid: 'مدفوع',
-    rejected: 'مرفوض',
-}
-
-const PAYOUT_STATUS_STYLES: Record<PayoutRequest['status'], string> = {
-    pending: 'bg-[var(--warning)]/10 text-[var(--warning)] border-[var(--warning)]/20',
-    approved: 'bg-blue-500/10 text-blue-600 border-blue-500/20',
-    paid: 'bg-[var(--success)]/10 text-[var(--success)] border-[var(--success)]/20',
-    rejected: 'bg-[var(--error)]/10 text-[var(--error)] border-[var(--error)]/20',
-}
-
-function formatDa(value: number): string {
-    return `${value.toLocaleString()} دج`
-}
-
-function formatDate(iso: string): string {
-    const date = new Date(iso)
-    if (Number.isNaN(date.getTime())) return iso
-    return date.toLocaleDateString('ar-DZ', { year: 'numeric', month: 'short', day: 'numeric' })
-}
 
 export default function EarningsPage() {
     const [period, setPeriod] = useState<EarningsPeriod>('month')
@@ -433,8 +410,8 @@ export default function EarningsPage() {
                                         {payout.notes ? ` · ${payout.notes}` : ''}
                                     </p>
                                 </div>
-                                <span className={`px-3 py-1 rounded-full text-[11px] font-bold border ${PAYOUT_STATUS_STYLES[payout.status]}`}>
-                                    {PAYOUT_STATUS_LABELS[payout.status]}
+                                <span className={`px-3 py-1 rounded-full text-[11px] font-bold border ${PAYOUT_STATUS_META[payout.status].badgeClass}`}>
+                                    {PAYOUT_STATUS_META[payout.status].label}
                                 </span>
                             </div>
                         ))}

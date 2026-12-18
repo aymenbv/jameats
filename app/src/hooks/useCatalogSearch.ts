@@ -5,10 +5,6 @@ import { ApiError, fetchRestaurants, searchCatalog } from '@/lib/api/client'
 import type { MenuItem, Restaurant } from '@/lib/types'
 import { useDebounce } from '@/hooks/useDebounce'
 
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
-
 export type SearchProduct = MenuItem & {
     restaurant_name?: string
     restaurant_name_ar?: string
@@ -19,34 +15,20 @@ export interface SearchCategoryCount {
     count: number
 }
 
-export interface FuseSearchResults {
-    /** Filtered restaurant results */
+export interface CatalogSearchResults {
     restaurants: Restaurant[]
-    /** Filtered product/menu-item results */
     products: SearchProduct[]
-    /** The debounced query string currently being searched */
     debouncedQuery: string
-    /** True while live categories are being fetched on mount */
     isBootstrapping: boolean
-    /** True once bootstrap/search finished (including failures) */
     isReady: boolean
-    /** True while a search request is in flight */
     isSearching: boolean
-    /** True after at least one non-empty query has been executed */
     hasSearched: boolean
-    /** Live error message from the API, or null */
     error: string | null
-    /** Retry the current search and categories load */
     retry: () => void
-    /** Raw query setter — pass this to your <input> onChange */
     setQuery: (q: string) => void
-    /** Current raw (un-debounced) query for controlled input */
     query: string
-    /** Persisted recent searches (localStorage) */
     recentSearches: string[]
-    /** Clear persisted recent searches */
     clearRecentSearches: () => void
-    /** Real category counts derived from live restaurants */
     categories: SearchCategoryCount[]
 }
 
@@ -59,21 +41,14 @@ function errorMessage(err: unknown, fallback: string): string {
     return fallback
 }
 
-// ---------------------------------------------------------------------------
-// Hook
-// ---------------------------------------------------------------------------
-
-export function useFuseSearch(): FuseSearchResults {
-    // Raw user input
+/** Provides debounced live catalog search, recent query persistence, and category counts. */
+export function useCatalogSearch(): CatalogSearchResults {
     const [query, setQuery] = useState('')
-    // Debounce for 300 ms so we're not hitting the API on every keystroke
     const debouncedQuery = useDebounce(query.trim(), 300)
 
-    // Search results
     const [restaurants, setRestaurants] = useState<Restaurant[]>([])
     const [products, setProducts] = useState<SearchProduct[]>([])
 
-    // Loading / error states
     const [isBootstrapping, setIsBootstrapping] = useState(true)
     const [isReady, setIsReady] = useState(false)
     const [isSearching, setIsSearching] = useState(false)
@@ -81,9 +56,7 @@ export function useFuseSearch(): FuseSearchResults {
     const [searchError, setSearchError] = useState<string | null>(null)
     const [categoriesError, setCategoriesError] = useState<string | null>(null)
 
-    // Recent searches persisted in localStorage
     const [recentSearches, setRecentSearches] = useState<string[]>([])
-    // Live categories with real counts
     const [categories, setCategories] = useState<SearchCategoryCount[]>([])
     const [retryToken, setRetryToken] = useState(0)
 
@@ -133,9 +106,6 @@ export function useFuseSearch(): FuseSearchResults {
         setRetryToken((token) => token + 1)
     }, [])
 
-    // ------------------------------------------------------------------
-    // 1. Fetch live restaurants to build real category counts
-    // ------------------------------------------------------------------
     useEffect(() => {
         let cancelled = false
 
@@ -173,9 +143,6 @@ export function useFuseSearch(): FuseSearchResults {
         }
     }, [retryToken])
 
-    // ------------------------------------------------------------------
-    // 2. Execute live search via the Rust API when the debounced query changes
-    // ------------------------------------------------------------------
     useEffect(() => {
         if (!debouncedQuery) {
             setRestaurants([])

@@ -29,16 +29,17 @@ import {
     fetchRestaurantDetail,
     subscribeOrderEvents,
 } from '@/lib/api/client'
+import { formatDa, formatRelativeDate as formatDate, ORDER_STATUS_META } from '@/lib/format'
 import { useCartStore, useOrderTrackingStore, useUserStore } from '@/lib/stores'
 import type { MenuItem, Order, OrderStatus, Restaurant } from '@/lib/types'
 
-const statusConfig: Record<OrderStatus, { label: string; color: string; icon: LucideIcon }> = {
-    pending: { label: 'في الانتظار', color: '#6b7280', icon: Clock },
-    accepted: { label: 'مقبول', color: '#3b82f6', icon: CheckCircle2 },
-    cooking: { label: 'يتم التحضير', color: '#f59e0b', icon: ChefHat },
-    ready: { label: 'جاهز للاستلام', color: '#22c55e', icon: CheckSquare },
-    delivered: { label: 'تم التسليم', color: '#22c55e', icon: CheckCircle2 },
-    cancelled: { label: 'ملغي', color: '#ef4444', icon: XCircle },
+const ORDER_STATUS_ICONS: Record<OrderStatus, LucideIcon> = {
+    pending: Clock,
+    accepted: CheckCircle2,
+    cooking: ChefHat,
+    ready: CheckSquare,
+    delivered: CheckCircle2,
+    cancelled: XCircle,
 }
 
 const TRACKING_STEPS: { status: OrderStatus; label: string }[] = [
@@ -48,17 +49,6 @@ const TRACKING_STEPS: { status: OrderStatus; label: string }[] = [
     { status: 'ready', label: 'جاهز' },
     { status: 'delivered', label: 'تسليم' },
 ]
-
-function formatDate(dateString: string) {
-    const date = new Date(dateString)
-    const now = new Date()
-    const diffDays = Math.floor((now.getTime() - date.getTime()) / (1000 * 60 * 60 * 24))
-
-    if (diffDays === 0) return 'اليوم'
-    if (diffDays === 1) return 'أمس'
-    if (diffDays < 7) return `منذ ${diffDays} أيام`
-    return date.toLocaleDateString('ar-DZ', { day: 'numeric', month: 'short' })
-}
 
 export default function OrdersPage() {
     const router = useRouter()
@@ -329,8 +319,8 @@ export default function OrdersPage() {
                         </div>
                     ) : (
                         displayOrders.map((order) => {
-                            const status = statusConfig[order.status] ?? statusConfig.pending
-                            const StatusIcon = status.icon
+                            const status = ORDER_STATUS_META[order.status] ?? ORDER_STATUS_META.pending
+                            const StatusIcon = ORDER_STATUS_ICONS[order.status] ?? Clock
                             const restaurantName = order.restaurant_name || 'المطعم'
                             const isActive = order.status !== 'delivered' && order.status !== 'cancelled'
                             const currentStep = TRACKING_STEPS.findIndex((step) => step.status === order.status)
@@ -407,7 +397,7 @@ export default function OrdersPage() {
                                     <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[var(--border)] relative z-10">
                                         <div className="flex items-center gap-3">
                                             <span className="text-[11px] font-bold text-[var(--text-muted)] uppercase bg-[var(--background)] px-2 py-1 rounded-md border border-[var(--border)]">{formatDate(order.created_at)}</span>
-                                            <span className="font-bold text-base text-[var(--primary)] font-drama" dir="ltr">{order.total_da.toLocaleString()} دج</span>
+                                            <span className="font-bold text-base text-[var(--primary)] font-drama" dir="ltr">{formatDa(order.total_da)}</span>
                                         </div>
 
                                         <div className="flex items-center gap-2">
@@ -480,7 +470,7 @@ export default function OrdersPage() {
                                                             <strong className="text-[var(--text-primary)]">{item.quantity}×</strong> {item.name}
                                                             {item.notes && <span className="block text-[11px] text-[var(--text-muted)] mt-0.5">{item.notes}</span>}
                                                         </span>
-                                                        <span dir="ltr" className="shrink-0">{(item.price_da * item.quantity).toLocaleString()} دج</span>
+                                                        <span dir="ltr" className="shrink-0">{formatDa(item.price_da * item.quantity)}</span>
                                                     </div>
                                                 ))}
                                             </div>
@@ -488,21 +478,21 @@ export default function OrdersPage() {
                                             <div className="space-y-1.5 text-[var(--text-secondary)]">
                                                 <div className="flex justify-between">
                                                     <span>المجموع الفرعي</span>
-                                                    <span dir="ltr">{order.subtotal_da.toLocaleString()} دج</span>
+                                                    <span dir="ltr">{formatDa(order.subtotal_da)}</span>
                                                 </div>
                                                 <div className="flex justify-between">
                                                     <span>رسوم التوصيل</span>
-                                                    <span dir="ltr">{order.delivery_fee_da === 0 ? 'مجاني' : `${order.delivery_fee_da.toLocaleString()} دج`}</span>
+                                                    <span dir="ltr">{order.delivery_fee_da === 0 ? 'مجاني' : formatDa(order.delivery_fee_da)}</span>
                                                 </div>
                                                 {order.discount_da > 0 && (
                                                     <div className="flex justify-between text-emerald-600">
                                                         <span>الخصم</span>
-                                                        <span dir="ltr">-{order.discount_da.toLocaleString()} دج</span>
+                                                        <span dir="ltr">-{formatDa(order.discount_da)}</span>
                                                     </div>
                                                 )}
                                                 <div className="flex justify-between font-bold text-[var(--text-primary)] pt-1.5 border-t border-[var(--border)]">
                                                     <span>الإجمالي</span>
-                                                    <span dir="ltr">{order.total_da.toLocaleString()} دج</span>
+                                                    <span dir="ltr">{formatDa(order.total_da)}</span>
                                                 </div>
                                             </div>
                                         </div>

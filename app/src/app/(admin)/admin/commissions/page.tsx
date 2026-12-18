@@ -8,6 +8,7 @@ import {
     RefreshCw,
 } from 'lucide-react'
 import { fetchAdminCommissions, markCommissionPaid } from '@/lib/api/client'
+import { formatDa, formatShortDate as formatDate } from '@/lib/format'
 import type { Commission } from '@/lib/types'
 
 type CommissionFilterKey = 'all' | 'pending' | 'paid' | 'pro'
@@ -24,15 +25,6 @@ const FILTERS: { key: CommissionFilterKey; label: string }[] = [
     { key: 'paid', label: 'مدفوعة' },
     { key: 'pro', label: 'PRO' },
 ]
-
-function formatDa(value: number): string {
-    return `${value.toLocaleString()} دج`
-}
-
-function formatDate(iso?: string): string {
-    if (!iso) return '—'
-    return iso.slice(0, 10)
-}
 
 export default function CommissionsPage() {
     const [filter, setFilter] = useState<CommissionFilterKey>('all')

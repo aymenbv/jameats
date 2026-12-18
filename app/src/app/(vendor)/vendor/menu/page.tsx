@@ -20,6 +20,7 @@ import {
     fetchVendorMenu,
     updateVendorMenuItem,
 } from '@/lib/api/client'
+import { formatDa } from '@/lib/format'
 import type { MenuItem } from '@/lib/types'
 
 interface MenuItemPayload {
@@ -62,10 +63,6 @@ const EMPTY_FORM: MenuItemFormState = {
     available: true,
     stock_quantity: '0',
     preparation_time_min: '15',
-}
-
-function formatDa(value: number): string {
-    return `${value.toLocaleString()} دج`
 }
 
 function buildPayload(form: MenuItemFormState): { payload: MenuItemPayload | null; error: string | null } {

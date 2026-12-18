@@ -16,6 +16,7 @@ import {
     X,
 } from 'lucide-react'
 import { fetchAdminVendors, updateAdminVendor } from '@/lib/api/client'
+import { formatDa, formatShortDate as formatDate, getVendorStatus as vendorStatus, VENDOR_STATUS_META } from '@/lib/format'
 import type { Restaurant } from '@/lib/types'
 
 type VendorFilterKey = 'all' | 'active' | 'pending' | 'suspended'
@@ -40,29 +41,6 @@ const FILTERS: { key: VendorFilterKey; label: string }[] = [
     { key: 'pending', label: 'معلق' },
     { key: 'suspended', label: 'موقوف' },
 ]
-
-function vendorStatus(vendor: Restaurant): 'active' | 'pending' | 'suspended' {
-    if (vendor.status) return vendor.status
-    if (!vendor.is_verified) return 'pending'
-    return vendor.is_active ? 'active' : 'suspended'
-}
-
-const STATUS_BADGE: Record<string, string> = {
-    active: 'bg-[var(--success)]/10 text-[var(--success)]',
-    pending: 'bg-[var(--warning)]/10 text-[var(--warning)]',
-    suspended: 'bg-[var(--error)]/10 text-[var(--error)]',
-}
-
-const STATUS_LABEL: Record<string, string> = {
-    active: 'نشط',
-    pending: 'معلق',
-    suspended: 'موقوف',
-}
-
-function formatDate(iso?: string): string {
-    if (!iso) return '—'
-    return iso.slice(0, 10)
-}
 
 export default function VendorsManagementPage() {
     const router = useRouter()
@@ -265,8 +243,8 @@ export default function VendorsManagementPage() {
                                             {vendor.wilaya ? ` • ${vendor.wilaya}` : ''}
                                         </p>
                                     </div>
-                                    <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${STATUS_BADGE[status]}`}>
-                                        {STATUS_LABEL[status]}
+                                    <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${VENDOR_STATUS_META[status].badgeClass}`}>
+                                        {VENDOR_STATUS_META[status].label}
                                     </span>
                                 </div>
 
@@ -384,7 +362,7 @@ export default function VendorsManagementPage() {
                             </div>
                             <div>
                                 <dt className="text-[10px] font-bold text-[var(--text-muted)]">الحالة</dt>
-                                <dd className="font-bold mt-1">{STATUS_LABEL[vendorStatus(selectedVendor)]}</dd>
+                                <dd className="font-bold mt-1">{VENDOR_STATUS_META[vendorStatus(selectedVendor)].label}</dd>
                             </div>
                             <div>
                                 <dt className="text-[10px] font-bold text-[var(--text-muted)]">الباقة</dt>
@@ -410,7 +388,7 @@ export default function VendorsManagementPage() {
                                 <dt className="text-[10px] font-bold text-[var(--text-muted)]">التوصيل</dt>
                                 <dd className="font-bold mt-1">
                                     {selectedVendor.delivery_enabled ? 'مفعّل' : 'معطّل'}
-                                    {selectedVendor.delivery_enabled ? ` (${selectedVendor.delivery_price_da.toLocaleString()} دج، ${selectedVendor.delivery_radius_km} كم)` : ''}
+                                    {selectedVendor.delivery_enabled ? ` (${formatDa(selectedVendor.delivery_price_da)}، ${selectedVendor.delivery_radius_km} كم)` : ''}
                                 </dd>
                             </div>
                             <div>

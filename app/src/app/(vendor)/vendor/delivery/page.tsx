@@ -13,6 +13,7 @@ import {
     Truck,
 } from 'lucide-react'
 import { fetchVendorOverview, updateVendorDelivery } from '@/lib/api/client'
+import { formatDa } from '@/lib/format'
 import type { DeliveryZone, Restaurant } from '@/lib/types'
 
 interface DeliveryUpdateRequest {
@@ -21,10 +22,6 @@ interface DeliveryUpdateRequest {
     delivery_price_da: number
     free_delivery_min_da?: number
     delivery_zones?: DeliveryZone[]
-}
-
-function formatDa(value: number): string {
-    return `${value.toLocaleString()} دج`
 }
 
 export default function DeliverySettingsPage() {

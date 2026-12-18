@@ -17,6 +17,7 @@ import {
     fetchAdminSubscriptions,
     fetchAdminVendors,
 } from '@/lib/api/client'
+import { formatDa, formatShortDate as formatDate, SUBSCRIPTION_STATUS_META } from '@/lib/format'
 import type { PlatformSettings, Restaurant, Subscription } from '@/lib/types'
 
 interface SubscriptionsResponse {
@@ -26,27 +27,6 @@ interface SubscriptionsResponse {
 }
 
 type Tier = 'free' | 'pro'
-
-function formatDa(value: number): string {
-    return `${value.toLocaleString()} دج`
-}
-
-function formatDate(iso?: string): string {
-    if (!iso) return '—'
-    return iso.slice(0, 10)
-}
-
-const STATUS_BADGE: Record<Subscription['status'], string> = {
-    active: 'bg-[var(--success)]/10 text-[var(--success)]',
-    expired: 'bg-[var(--warning)]/10 text-[var(--warning)]',
-    cancelled: 'bg-[var(--error)]/10 text-[var(--error)]',
-}
-
-const STATUS_LABEL: Record<Subscription['status'], string> = {
-    active: 'نشط',
-    expired: 'منتهي',
-    cancelled: 'ملغى',
-}
 
 export default function SubscriptionsPage() {
     const [data, setData] = useState<SubscriptionsResponse | null>(null)
@@ -261,8 +241,8 @@ export default function SubscriptionsPage() {
                                         <td className="px-5 py-4 text-[var(--text-secondary)]" dir="ltr">{formatDate(sub.starts_at)}</td>
                                         <td className="px-5 py-4 text-[var(--text-secondary)]" dir="ltr">{formatDate(sub.ends_at)}</td>
                                         <td className="px-5 py-4">
-                                            <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${STATUS_BADGE[sub.status]}`}>
-                                                {STATUS_LABEL[sub.status]}
+                                            <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${SUBSCRIPTION_STATUS_META[sub.status].badgeClass}`}>
+                                                {SUBSCRIPTION_STATUS_META[sub.status].label}
                                             </span>
                                         </td>
                                     </tr>

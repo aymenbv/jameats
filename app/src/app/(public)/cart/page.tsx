@@ -13,6 +13,7 @@ import {
     setStoredToken,
     subscribeOrderEvents,
 } from '@/lib/api/client'
+import { formatDa } from '@/lib/format'
 import { useCartStore, useOrderTrackingStore, useUserStore } from '@/lib/stores'
 
 // ---------------------------------------------------------------------------
@@ -375,8 +376,8 @@ export default function CartPage() {
 
                         <div className="flex-1 min-w-0 py-1">
                             <h3 className="font-bold text-base tracking-tight truncate group-hover:text-[var(--primary)] transition-colors">{item.name}</h3>
-                            <p className="text-[var(--text-muted)] font-medium text-xs mt-1 mb-2">{item.price_da.toLocaleString()} دج للقطعة</p>
-                            <p className="text-[var(--text-primary)] font-bold text-sm">{(item.price_da * item.quantity).toLocaleString()} دج</p>
+                            <p className="text-[var(--text-muted)] font-medium text-xs mt-1 mb-2">{formatDa(item.price_da)} للقطعة</p>
+                            <p className="text-[var(--text-primary)] font-bold text-sm">{formatDa(item.price_da * item.quantity)}</p>
                         </div>
 
                         {/* Quantity Controls */}
@@ -414,7 +415,7 @@ export default function CartPage() {
                     <div className="space-y-4 mb-6 relative z-10">
                         <div className="flex justify-between text-sm font-medium text-[var(--text-secondary)]">
                             <span>القيمة الإجمالية للأصناف</span>
-                            <span>{total.toLocaleString()} دج</span>
+                            <span>{formatDa(total)}</span>
                         </div>
 
                         {deliveryAvailable && (
@@ -474,7 +475,7 @@ export default function CartPage() {
                             <div className="flex justify-between text-sm font-medium text-[var(--text-secondary)]">
                                 <span>رسوم التوصيل</span>
                                 <span>
-                                    {deliveryFee === 0 ? 'مجاني' : `${deliveryFee.toLocaleString()} دج`}
+                                    {deliveryFee === 0 ? 'مجاني' : formatDa(deliveryFee)}
                                 </span>
                             </div>
                         )}
@@ -482,7 +483,7 @@ export default function CartPage() {
 
                     <div className="p-4 bg-[var(--background)] rounded-[1rem] border border-[var(--border)] flex justify-between items-center relative z-10 transition-colors hover:border-[var(--primary-light)]">
                         <span className="font-bold text-sm">الإجمالي المستحق</span>
-                        <span className="text-2xl font-bold font-drama italic text-[var(--primary)] text-left" dir="ltr">{grandTotal.toLocaleString()} دج</span>
+                        <span className="text-2xl font-bold font-drama italic text-[var(--primary)] text-left" dir="ltr">{formatDa(grandTotal)}</span>
                     </div>
                 </div>
             </div>

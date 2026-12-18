@@ -8,7 +8,8 @@ import gsap from 'gsap'
 import { RestaurantCard } from '@/components'
 import { Search, History, SearchX, Compass, Sparkles, UtensilsCrossed, X, AlertTriangle } from 'lucide-react'
 import { getRestaurantHref } from '@/lib/api/client'
-import { useFuseSearch } from '@/hooks/useFuseSearch'
+import { formatDa } from '@/lib/format'
+import { useCatalogSearch } from '@/hooks/useCatalogSearch'
 
 type FilterType = 'all' | 'restaurants' | 'products'
 
@@ -51,7 +52,7 @@ export default function SearchPage() {
         recentSearches,
         clearRecentSearches,
         categories,
-    } = useFuseSearch()
+    } = useCatalogSearch()
 
     // GSAP staggered entrance animation
     useEffect(() => {
@@ -90,7 +91,7 @@ export default function SearchPage() {
                                 <p className="text-sm font-medium text-[var(--text-muted)] mt-0.5 line-clamp-1">{product.description_ar || product.description}</p>
                             )}
                             <div className="flex items-center justify-between mt-1.5">
-                                <p className="font-bold text-sm text-[var(--primary)] font-drama" dir="ltr">{product.price_da.toLocaleString()} دج</p>
+                                <p className="font-bold text-sm text-[var(--primary)] font-drama" dir="ltr">{formatDa(product.price_da)}</p>
                                 {(product.restaurant_name_ar || product.restaurant_name) && (
                                     <span className="text-[11px] font-bold text-[var(--text-muted)] bg-[var(--background)] px-2 py-0.5 rounded-full border border-[var(--border)]">
                                         {product.restaurant_name_ar || product.restaurant_name}

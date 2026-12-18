@@ -14,6 +14,7 @@ import {
     fetchAdminReferrals,
     fetchAdminSettings,
 } from '@/lib/api/client'
+import { formatDa, formatShortDate as formatDate, REFERRAL_STATUS_META } from '@/lib/format'
 import type { PlatformSettings, Referral } from '@/lib/types'
 
 interface ReferralsResponse {
@@ -21,23 +22,6 @@ interface ReferralsResponse {
     pending_count: number
     claimed_count: number
     referrals: Referral[]
-}
-
-function formatDate(iso?: string): string {
-    if (!iso) return '—'
-    return iso.slice(0, 10)
-}
-
-const STATUS_BADGE: Record<Referral['status'], string> = {
-    pending: 'bg-[var(--warning)]/10 text-[var(--warning)]',
-    approved: 'bg-blue-500/10 text-blue-500',
-    claimed: 'bg-[var(--success)]/10 text-[var(--success)]',
-}
-
-const STATUS_LABEL: Record<Referral['status'], string> = {
-    pending: 'معلقة',
-    approved: 'موافق عليها',
-    claimed: 'تم الاستلام',
 }
 
 export default function ReferralsPage() {
@@ -137,7 +121,7 @@ export default function ReferralsPage() {
                             <h4 className="font-bold text-blue-500 mb-1">إحالة عميل</h4>
                             <p className="text-xs text-[var(--text-secondary)] leading-6">
                                 عند تأكيد إحالة عميل جديد، يُضاف للمحيل رصيد ولاء بقيمة{' '}
-                                {settings.customer_referral_reward_da.toLocaleString()} دج.
+                                {formatDa(settings.customer_referral_reward_da)}.
                             </p>
                         </div>
                     </div>
@@ -228,8 +212,8 @@ export default function ReferralsPage() {
                                             <td className="px-5 py-4 text-[var(--primary)] font-bold">{ref.reward_label}</td>
                                             <td className="px-5 py-4 text-[var(--text-secondary)]" dir="ltr">{formatDate(ref.created_at)}</td>
                                             <td className="px-5 py-4">
-                                                <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${STATUS_BADGE[ref.status]}`}>
-                                                    {STATUS_LABEL[ref.status]}
+                                                <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${REFERRAL_STATUS_META[ref.status].badgeClass}`}>
+                                                    {REFERRAL_STATUS_META[ref.status].label}
                                                 </span>
                                             </td>
                                             <td className="px-5 py-4">

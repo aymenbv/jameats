@@ -21,6 +21,7 @@ import {
     updateVendorOrderStatus,
     updateVendorPanicMode,
 } from '@/lib/api/client'
+import { formatDa, formatRelativeTime as timeSince, ORDER_STATUS_META } from '@/lib/format'
 import type { Order, OrderStatus } from '@/lib/types'
 
 type ActiveStatus = 'pending' | 'accepted' | 'cooking' | 'ready'
@@ -38,28 +39,28 @@ const STATUS_FLOW: Record<ActiveStatus, StatusFlow> = {
         label: 'طلب جديد',
         next: 'accepted',
         nextLabel: 'قبول الطلب',
-        badgeClass: 'bg-blue-500/10 text-blue-600 border-blue-500/20',
+        badgeClass: ORDER_STATUS_META.pending.badgeClass,
         buttonClass: 'bg-[var(--primary)] text-white hover:opacity-90',
     },
     accepted: {
         label: 'تم القبول',
         next: 'cooking',
         nextLabel: 'بدء التحضير',
-        badgeClass: 'bg-purple-500/10 text-purple-600 border-purple-500/20',
+        badgeClass: ORDER_STATUS_META.accepted.badgeClass,
         buttonClass: 'bg-[var(--primary)] text-white hover:opacity-90',
     },
     cooking: {
         label: 'قيد الطهي',
         next: 'ready',
         nextLabel: 'تأكيد الجاهزية',
-        badgeClass: 'bg-[var(--warning)]/10 text-[var(--warning)] border-[var(--warning)]/20',
+        badgeClass: ORDER_STATUS_META.cooking.badgeClass,
         buttonClass: 'bg-[var(--primary)] text-white hover:opacity-90',
     },
     ready: {
         label: 'جاهز للتسليم',
         next: 'delivered',
         nextLabel: 'تسليم الطلب',
-        badgeClass: 'bg-[var(--success)]/10 text-[var(--success)] border-[var(--success)]/20',
+        badgeClass: ORDER_STATUS_META.ready.badgeClass,
         buttonClass: 'bg-[var(--text-primary)] text-[var(--background)] hover:opacity-90',
     },
 }
@@ -69,21 +70,6 @@ function getStatusFlow(status: OrderStatus): StatusFlow | null {
         return STATUS_FLOW[status]
     }
     return null
-}
-
-function formatDa(value: number): string {
-    return `${value.toLocaleString()} دج`
-}
-
-function timeSince(iso: string): string {
-    const timestamp = new Date(iso).getTime()
-    if (!Number.isFinite(timestamp)) return ''
-    const diffMinutes = Math.floor((Date.now() - timestamp) / 60000)
-    if (diffMinutes < 1) return 'الآن'
-    if (diffMinutes < 60) return `${diffMinutes} دقيقة`
-    const hours = Math.floor(diffMinutes / 60)
-    if (hours < 24) return `${hours} ساعة`
-    return `${Math.floor(hours / 24)} يوم`
 }
 
 export default function KitchenPage() {

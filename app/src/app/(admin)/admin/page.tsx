@@ -21,29 +21,8 @@ import {
 } from 'lucide-react'
 import { fetchAdminOverview, updateAdminVendor } from '@/lib/api/client'
 import type { AdminOverviewResponse } from '@/lib/api/client'
+import { formatDa, getVendorStatus as vendorStatus, VENDOR_STATUS_META } from '@/lib/format'
 import type { Restaurant } from '@/lib/types'
-
-function vendorStatus(vendor: Restaurant): 'active' | 'pending' | 'suspended' {
-    if (vendor.status) return vendor.status
-    if (!vendor.is_verified) return 'pending'
-    return vendor.is_active ? 'active' : 'suspended'
-}
-
-function formatDa(value: number): string {
-    return `${value.toLocaleString()} دج`
-}
-
-const STATUS_BADGE: Record<string, string> = {
-    active: 'bg-[var(--success)]/10 text-[var(--success)] border-[var(--success)]/20',
-    pending: 'bg-[var(--warning)]/10 text-[var(--warning)] border-[var(--warning)]/20',
-    suspended: 'bg-[var(--error)]/10 text-[var(--error)] border-[var(--error)]/20',
-}
-
-const STATUS_LABEL: Record<string, string> = {
-    active: 'نشط',
-    pending: 'بانتظار الاعتماد',
-    suspended: 'موقوف',
-}
 
 export default function AdminDashboard() {
     const router = useRouter()
@@ -291,8 +270,8 @@ export default function AdminDashboard() {
                                             <p className="text-[11px] text-[var(--text-muted)] mt-0.5" dir="ltr">@{vendor.username}</p>
                                         </td>
                                         <td className="px-5 py-4">
-                                            <span className={`px-2.5 py-1 rounded-md text-[10px] font-bold border ${STATUS_BADGE[status]}`}>
-                                                {STATUS_LABEL[status]}
+                                            <span className={`px-2.5 py-1 rounded-md text-[10px] font-bold border ${VENDOR_STATUS_META[status].badgeClass}`}>
+                                                {VENDOR_STATUS_META[status].label}
                                             </span>
                                         </td>
                                         <td className="px-5 py-4 text-xs font-bold">

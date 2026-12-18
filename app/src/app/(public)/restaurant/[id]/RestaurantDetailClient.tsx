@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import gsap from 'gsap'
 import { ArrowRight, Star, Clock, MapPin, Plus, ShoppingBag, AlertTriangle, RefreshCw, UtensilsCrossed } from 'lucide-react'
 import { ApiError, fetchRestaurantDetail } from '@/lib/api/client'
+import { formatDa } from '@/lib/format'
 import { useCartStore } from '@/lib/stores'
 import type { MenuItem, Restaurant } from '@/lib/types'
 
@@ -299,11 +300,11 @@ export default function RestaurantDetailClient() {
                     <div className="flex items-end justify-between mt-2">
                       <div className="flex items-baseline gap-2">
                         <p className="font-bold text-base text-[var(--primary)] font-drama" dir="ltr">
-                          {unitPrice.toLocaleString()} دج
+                          {formatDa(unitPrice)}
                         </p>
                         {hasDiscount && (
                           <span className="text-[11px] text-[var(--text-muted)] line-through" dir="ltr">
-                            {item.price_da.toLocaleString()} دج
+                            {formatDa(item.price_da)}
                           </span>
                         )}
                       </div>
@@ -335,7 +336,7 @@ export default function RestaurantDetailClient() {
               <ShoppingBag size={18} />
               {cartCount} عنصر في السلة
             </span>
-            <span className="text-sm font-bold" dir="ltr">{cartTotal.toLocaleString()} دج</span>
+            <span className="text-sm font-bold" dir="ltr">{formatDa(cartTotal)}</span>
           </Link>
         </div>
       )}

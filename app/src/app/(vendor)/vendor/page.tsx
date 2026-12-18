@@ -19,7 +19,8 @@ import {
     Truck,
 } from 'lucide-react'
 import { fetchVendorOverview } from '@/lib/api/client'
-import type { Order, OrderStatus, Restaurant } from '@/lib/types'
+import { formatDa, ORDER_STATUS_META } from '@/lib/format'
+import type { Order, Restaurant } from '@/lib/types'
 
 interface VendorOverviewStats {
     today_orders: number
@@ -33,28 +34,6 @@ interface VendorOverviewResponse {
     restaurant: Restaurant
     stats: VendorOverviewStats
     recent_orders: Order[]
-}
-
-const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
-    pending: 'جديد',
-    accepted: 'مقبول',
-    cooking: 'قيد الطهي',
-    ready: 'جاهز',
-    delivered: 'تم التسليم',
-    cancelled: 'ملغى',
-}
-
-const ORDER_STATUS_STYLES: Record<OrderStatus, string> = {
-    pending: 'bg-blue-500/10 text-blue-600 border-blue-500/20',
-    accepted: 'bg-purple-500/10 text-purple-600 border-purple-500/20',
-    cooking: 'bg-[var(--warning)]/10 text-[var(--warning)] border-[var(--warning)]/20',
-    ready: 'bg-[var(--success)]/10 text-[var(--success)] border-[var(--success)]/20',
-    delivered: 'bg-[var(--text-secondary)]/10 text-[var(--text-secondary)] border-[var(--border)]',
-    cancelled: 'bg-[var(--error)]/10 text-[var(--error)] border-[var(--error)]/20',
-}
-
-function formatDa(value: number): string {
-    return `${value.toLocaleString()} دج`
 }
 
 export default function VendorDashboard() {
@@ -293,9 +272,9 @@ export default function VendorDashboard() {
                                         {order.customer_name || 'عميل'}
                                     </span>
                                     <span
-                                        className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${ORDER_STATUS_STYLES[order.status]}`}
+                                        className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${ORDER_STATUS_META[order.status].badgeClass}`}
                                     >
-                                        {ORDER_STATUS_LABELS[order.status]}
+                                        {ORDER_STATUS_META[order.status].vendorLabel}
                                     </span>
                                 </div>
                                 <div className="flex items-center gap-3 text-sm">
