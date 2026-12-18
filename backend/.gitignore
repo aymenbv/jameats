@@ -1,0 +1,10 @@
+/target
+/build
+/node_modules
+/.wrangler
+/dist
+worker-build/
+.dev.vars
+.dev.vars.*
+my-worker/
+zones.json

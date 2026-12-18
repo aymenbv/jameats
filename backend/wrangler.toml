@@ -1,0 +1,43 @@
+name = "jameats-backend"
+main = "build/worker/shim.mjs"
+compatibility_date = "2026-01-01"
+
+[build]
+command = "worker-build --release"
+
+[vars]
+ENVIRONMENT = "production"
+ALLOWED_ORIGINS = "*"
+ALLOW_DEV_OTP = "false"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "jameats-db"
+database_id = "fbc0889c-94d2-4b4c-b0bf-ee617fd996c1"
+migrations_dir = "migrations"
+
+[durable_objects]
+bindings = [
+  { name = "ORDER_HUB", class_name = "OrderHub" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["OrderHub"]
+
+[assets]
+directory = "../app/out"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+not_found_handling = "404-page"
+
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 0.05
