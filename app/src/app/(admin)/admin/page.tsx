@@ -1,13 +1,14 @@
 'use client'
 
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useState } from 'react'
 import {
     AlertTriangle,
     BadgeDollarSign,
+    Banknote,
     Bell,
     CheckCircle2,
+    Clock,
     Crown,
     Landmark,
     Loader2,
@@ -17,7 +18,6 @@ import {
     RefreshCw,
     Settings,
     Store,
-    Users,
 } from 'lucide-react'
 import { fetchAdminOverview, updateAdminVendor } from '@/lib/api/client'
 import type { AdminOverviewResponse } from '@/lib/api/client'
@@ -25,7 +25,6 @@ import { formatDa, getVendorStatus as vendorStatus, VENDOR_STATUS_META } from '@
 import type { Restaurant } from '@/lib/types'
 
 export default function AdminDashboard() {
-    const router = useRouter()
     const [overview, setOverview] = useState<AdminOverviewResponse | null>(null)
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState<string | null>(null)
@@ -48,17 +47,11 @@ export default function AdminDashboard() {
         void load()
     }, [load])
 
-    const runVendorAction = async (vendor: Restaurant, action: 'approve' | 'activate' | 'suspend') => {
+    const runVendorStatusUpdate = async (vendor: Restaurant, status: 'active' | 'suspended') => {
         setBusyId(vendor.id)
         setActionError(null)
         try {
-            if (action === 'approve') {
-                await updateAdminVendor(vendor.id, { status: 'active' })
-            } else if (action === 'activate') {
-                await updateAdminVendor(vendor.id, { is_active: true })
-            } else {
-                await updateAdminVendor(vendor.id, { is_active: false })
-            }
+            await updateAdminVendor(vendor.id, { status })
             await load()
         } catch (err) {
             setActionError(err instanceof Error ? err.message : 'تعذر تنفيذ الإجراء')
@@ -69,7 +62,10 @@ export default function AdminDashboard() {
 
     if (loading && !overview) {
         return (
-            <div className="flex flex-col items-center justify-center gap-3 py-24 text-[var(--text-secondary)]">
+            <div
+                role="status"
+                className="flex flex-col items-center justify-center gap-3 py-24 text-[var(--text-secondary)]"
+            >
                 <Loader2 className="w-7 h-7 animate-spin text-[var(--primary)]" />
                 <p className="text-sm font-semibold">جارٍ تحميل مؤشرات المنصة...</p>
             </div>
@@ -78,13 +74,13 @@ export default function AdminDashboard() {
 
     if (error && !overview) {
         return (
-            <div className="card p-8 flex flex-col items-center gap-4 text-center">
-                <AlertTriangle className="w-8 h-8 text-[var(--error)]" />
-                <p className="font-bold">{error}</p>
+            <div role="alert" className="card p-8 flex flex-col items-center gap-4 text-center">
+                <AlertTriangle className="w-8 h-8 text-[var(--error-text)]" />
+                <p className="font-bold text-[var(--text-primary)]">{error}</p>
                 <button
                     type="button"
                     onClick={() => void load()}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--primary)] text-white font-bold text-sm"
+                    className="btn-primary px-5 py-2.5 text-xs font-bold"
                 >
                     <RefreshCw size={15} />
                     إعادة المحاولة
@@ -96,233 +92,380 @@ export default function AdminDashboard() {
     if (!overview) return null
 
     const vendors = overview.vendors ?? []
+    const gmvDa = overview.total_gmv_da ?? overview.total_revenue_da
+    const collectedCommissionsDa = overview.collected_commissions_da ?? 0
 
     return (
-        <div className="space-y-8">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-                <div>
+        <div className="space-y-6 sm:space-y-8 min-w-0">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="min-w-0">
                     <h1 className="text-2xl md:text-3xl font-bold font-drama">لوحة القيادة</h1>
-                    <p className="text-xs font-bold uppercase tracking-widest text-[var(--text-muted)] mt-1">
+                    <p className="text-xs font-bold text-[var(--text-secondary)] mt-1">
                         نظرة حقيقية ومتزامنة على أداء منصة JamEats
                     </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                     <Link
                         href="/admin/vendors"
-                        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        className="btn-secondary px-4 py-2 text-xs font-bold"
                     >
                         <Store size={15} />
                         إدارة المطاعم
                     </Link>
                     <Link
+                        href="/admin/payouts"
+                        className="btn-secondary px-4 py-2 text-xs font-bold"
+                    >
+                        <Banknote size={15} />
+                        التحويلات
+                    </Link>
+                    <Link
                         href="/admin/settings"
-                        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        className="btn-secondary px-4 py-2 text-xs font-bold"
                     >
                         <Settings size={15} />
                         الإعدادات
                     </Link>
-                    <button
-                        type="button"
-                        onClick={() => router.push('/admin/vendors?status=pending')}
-                        className="relative p-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)] hover:text-[var(--primary)]"
+                    <Link
+                        href="/admin/vendors?status=pending"
+                        className="relative p-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                         title="المطاعم بانتظار الاعتماد"
-                        aria-label="المطاعم بانتظار الاعتماد"
+                        aria-label={`المطاعم بانتظار الاعتماد (${overview.pending_vendors})`}
                     >
                         <Bell size={17} />
                         {overview.pending_vendors > 0 && (
-                            <span className="absolute -top-1.5 -left-1.5 min-w-5 h-5 px-1 rounded-full bg-[var(--error)] text-white text-[10px] font-bold flex items-center justify-center">
+                            <span className="absolute -top-1.5 -end-1.5 min-w-5 h-5 px-1 rounded-full bg-[var(--error-text)] text-[var(--surface)] text-[10px] font-bold flex items-center justify-center">
                                 {overview.pending_vendors}
                             </span>
                         )}
-                    </button>
+                    </Link>
                 </div>
             </div>
 
+            {error && (
+                <div
+                    role="alert"
+                    className="flex flex-wrap items-center gap-3 rounded-2xl border border-[var(--error)]/30 bg-[var(--error)]/10 px-4 py-3 text-sm font-semibold text-[var(--error-text)]"
+                >
+                    <AlertTriangle size={16} className="shrink-0" />
+                    <span className="min-w-0 break-words">{error}</span>
+                    <div className="flex items-center gap-2 ms-auto">
+                        <button
+                            type="button"
+                            onClick={() => void load()}
+                            disabled={loading}
+                            className="inline-flex items-center gap-1.5 text-xs font-bold underline underline-offset-4 disabled:opacity-50"
+                        >
+                            <RefreshCw size={13} className={loading ? 'animate-spin' : undefined} />
+                            إعادة المحاولة
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setError(null)}
+                            className="text-xs font-bold underline underline-offset-4"
+                        >
+                            إغلاق
+                        </button>
+                    </div>
+                </div>
+            )}
+
             {actionError && (
-                <div className="flex items-center gap-3 rounded-2xl border border-[var(--error)]/30 bg-[var(--error)]/10 px-4 py-3 text-sm font-semibold text-[var(--error)]">
-                    <AlertTriangle size={16} />
-                    {actionError}
-                    <button type="button" onClick={() => setActionError(null)} className="mr-auto text-xs underline">
+                <div
+                    role="alert"
+                    className="flex flex-wrap items-center gap-3 rounded-2xl border border-[var(--error)]/30 bg-[var(--error)]/10 px-4 py-3 text-sm font-semibold text-[var(--error-text)]"
+                >
+                    <AlertTriangle size={16} className="shrink-0" />
+                    <span className="min-w-0 break-words">{actionError}</span>
+                    <button
+                        type="button"
+                        onClick={() => setActionError(null)}
+                        className="ms-auto text-xs font-bold underline underline-offset-4"
+                    >
                         إغلاق
                     </button>
                 </div>
             )}
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
-                <div className="card p-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 sm:gap-5">
+                <div className="card p-5 sm:p-6">
                     <div className="flex items-center justify-between mb-4">
                         <div className="p-2.5 rounded-xl bg-[var(--primary-soft)] text-[var(--primary)]">
                             <Landmark size={22} />
                         </div>
                     </div>
                     <p className="text-2xl font-bold font-drama text-[var(--primary)]" dir="ltr">
-                        {formatDa(overview.total_revenue_da)}
+                        {formatDa(gmvDa)}
                     </p>
-                    <p className="text-[11px] font-bold text-[var(--text-muted)] mt-2">إجمالي إيرادات المنصة (الطلبات المسلّمة)</p>
+                    <p className="text-xs font-bold text-[var(--text-secondary)] mt-2">
+                        إجمالي المبيعات (GMV)
+                    </p>
+                    <p className="text-[11px] text-[var(--text-muted)] mt-1">
+                        مجموع الطلبات المسلّمة
+                    </p>
                 </div>
 
-                <div className="card p-6">
+                <div className="card p-5 sm:p-6">
                     <div className="flex items-center justify-between mb-4">
-                        <div className="p-2.5 rounded-xl bg-blue-500/10 text-blue-500">
-                            <ReceiptText size={22} />
+                        <div className="p-2.5 rounded-xl bg-[var(--success)]/10 text-[var(--success-text)]">
+                            <BadgeDollarSign size={22} />
                         </div>
                     </div>
-                    <p className="text-2xl font-bold font-drama" dir="ltr">{overview.total_orders.toLocaleString()}</p>
-                    <p className="text-[11px] font-bold text-[var(--text-muted)] mt-2">إجمالي الطلبات</p>
+                    <p className="text-2xl font-bold font-drama text-[var(--success-text)]" dir="ltr">
+                        {formatDa(collectedCommissionsDa)}
+                    </p>
+                    <p className="text-xs font-bold text-[var(--text-secondary)] mt-2">
+                        العمولات المحصلة
+                    </p>
+                    <p className="text-[11px] text-[var(--text-muted)] mt-1">
+                        عمولات المنصة المسددة
+                    </p>
                 </div>
 
-                <div className="card p-6">
+                <div className="card p-5 sm:p-6">
                     <div className="flex items-center justify-between mb-4">
-                        <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-500">
-                            <Store size={22} />
+                        <div className="p-2.5 rounded-xl bg-[var(--warning)]/10 text-[var(--warning-text)]">
+                            <Clock size={22} />
                         </div>
-                        {overview.pending_vendors > 0 && (
-                            <span className="text-[10px] font-bold px-2 py-1 rounded-md border border-amber-500/20 bg-amber-500/10 text-amber-600">
-                                {overview.pending_vendors} بانتظار الاعتماد
+                        {overview.pending_commissions_da > 0 && (
+                            <span className="text-[10px] font-bold px-2 py-1 rounded-md border border-[var(--warning)]/20 bg-[var(--warning)]/10 text-[var(--warning-text)]">
+                                بانتظار التحصيل
                             </span>
                         )}
                     </div>
-                    <p className="text-2xl font-bold font-drama" dir="ltr">{overview.active_vendors.toLocaleString()}</p>
-                    <p className="text-[11px] font-bold text-[var(--text-muted)] mt-2">مطاعم نشطة</p>
-                </div>
-
-                <div className="card p-6">
-                    <div className="flex items-center justify-between mb-4">
-                        <div className="p-2.5 rounded-xl bg-purple-500/10 text-purple-500">
-                            <Crown size={22} />
-                        </div>
-                    </div>
-                    <p className="text-2xl font-bold font-drama" dir="ltr">{overview.pro_subscribers.toLocaleString()}</p>
-                    <p className="text-[11px] font-bold text-[var(--text-muted)] mt-2">مشتركو Pro النشطون</p>
-                </div>
-            </div>
-
-            <div className="card p-6 border border-[var(--warning)]/30 bg-gradient-to-l from-[var(--warning)]/5 to-transparent flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
-                <div className="flex items-center gap-4">
-                    <div className="w-12 h-12 shrink-0 rounded-xl bg-[var(--warning)] text-white flex items-center justify-center">
-                        <BadgeDollarSign size={24} />
-                    </div>
-                    <div>
-                        <p className="font-bold text-base font-drama">عمولات معلقة بانتظار التحصيل</p>
-                        <p className="text-sm font-bold text-[var(--warning)] mt-1" dir="ltr">
-                            {formatDa(overview.pending_commissions_da)}
-                        </p>
-                    </div>
-                </div>
-                <Link
-                    href="/admin/commissions?filter=pending"
-                    className="w-full sm:w-auto text-center bg-[var(--warning)] hover:opacity-90 text-white px-6 py-3 rounded-xl text-xs font-bold uppercase tracking-wider"
-                >
-                    تسوية العمولات
-                </Link>
-            </div>
-
-            <div className="card overflow-hidden">
-                <div className="flex flex-wrap items-center justify-between gap-3 p-5 border-b border-[var(--border)]">
-                    <div>
-                        <h2 className="text-lg font-bold font-drama">سجل المطاعم</h2>
-                        <p className="text-[11px] font-bold text-[var(--text-muted)] mt-1">
-                            {vendors.length} مطعم مسجل على المنصة
-                        </p>
-                    </div>
+                    <p className="text-2xl font-bold font-drama text-[var(--warning-text)]" dir="ltr">
+                        {formatDa(overview.pending_commissions_da)}
+                    </p>
+                    <p className="text-xs font-bold text-[var(--text-secondary)] mt-2">
+                        عمولات بانتظار التحصيل
+                    </p>
                     <Link
-                        href="/admin/vendors"
-                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--text-primary)] text-[var(--background)] text-xs font-bold"
+                        href="/admin/commissions?filter=pending"
+                        className="inline-flex items-center mt-2 text-[11px] font-bold text-[var(--primary)] hover:underline underline-offset-4"
                     >
-                        <Users size={14} />
-                        فتح إدارة المطاعم
+                        تسوية العمولات
                     </Link>
                 </div>
-                <div className="overflow-x-auto">
-                    <table className="w-full min-w-[760px]">
-                        <thead className="bg-[var(--background)]">
-                            <tr className="text-[var(--text-secondary)] text-[10px] uppercase font-bold tracking-widest border-b border-[var(--border)]">
-                                <th className="text-right px-5 py-3.5">المطعم</th>
-                                <th className="text-right px-5 py-3.5">الحالة</th>
-                                <th className="text-right px-5 py-3.5">الباقة</th>
-                                <th className="text-right px-5 py-3.5">العمولة</th>
-                                <th className="text-right px-5 py-3.5">المدينة</th>
-                                <th className="text-right px-5 py-3.5">إجراءات</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[var(--border-light)]">
-                            {vendors.length === 0 && (
-                                <tr>
-                                    <td colSpan={6} className="px-5 py-10 text-center text-sm text-[var(--text-muted)]">
-                                        لا توجد مطاعم مسجلة بعد
-                                    </td>
-                                </tr>
-                            )}
-                            {vendors.map((vendor) => {
-                                const status = vendorStatus(vendor)
-                                const busy = busyId === vendor.id
-                                return (
-                                    <tr key={vendor.id} className="text-sm hover:bg-[var(--background)]/60">
-                                        <td className="px-5 py-4">
-                                            <div className="flex items-center gap-2">
-                                                <span className="font-bold">{vendor.name}</span>
-                                                {vendor.subscription_tier === 'pro' && (
-                                                    <span className="px-2 py-0.5 rounded-md bg-purple-500/10 border border-purple-500/20 text-purple-500 text-[9px] font-bold">
-                                                        PRO
-                                                    </span>
-                                                )}
-                                            </div>
-                                            <p className="text-[11px] text-[var(--text-muted)] mt-0.5" dir="ltr">@{vendor.username}</p>
-                                        </td>
-                                        <td className="px-5 py-4">
-                                            <span className={`px-2.5 py-1 rounded-md text-[10px] font-bold border ${VENDOR_STATUS_META[status].badgeClass}`}>
+
+                <div className="card p-5 sm:p-6">
+                    <div className="flex items-center justify-between mb-4">
+                        <div className="p-2.5 rounded-xl bg-blue-500/10 text-blue-700 dark:text-blue-300">
+                            <ReceiptText size={22} />
+                        </div>
+                    </div>
+                    <p className="text-2xl font-bold font-drama text-[var(--text-primary)]" dir="ltr">
+                        {overview.total_orders.toLocaleString('ar-DZ')}
+                    </p>
+                    <p className="text-xs font-bold text-[var(--text-secondary)] mt-2">
+                        إجمالي الطلبات
+                    </p>
+                    <p className="text-[11px] text-[var(--text-muted)] mt-1">
+                        كل الطلبات المسجلة
+                    </p>
+                </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5">
+                <div className="card p-5">
+                    <div className="flex items-center gap-2.5 mb-2">
+                        <div className="p-2 rounded-lg bg-[var(--primary-soft)] text-[var(--primary)]">
+                            <Store size={18} />
+                        </div>
+                        <p className="text-xs font-bold text-[var(--text-secondary)]">مطاعم نشطة</p>
+                    </div>
+                    <p className="text-2xl font-bold font-drama" dir="ltr">
+                        {overview.active_vendors.toLocaleString('ar-DZ')}
+                    </p>
+                </div>
+
+                <div className="card p-5">
+                    <div className="flex items-center gap-2.5 mb-2">
+                        <div className="p-2 rounded-lg bg-[var(--warning)]/10 text-[var(--warning-text)]">
+                            <Bell size={18} />
+                        </div>
+                        <p className="text-xs font-bold text-[var(--text-secondary)]">مطاعم بانتظار الاعتماد</p>
+                    </div>
+                    <p className="text-2xl font-bold font-drama text-[var(--warning-text)]" dir="ltr">
+                        {overview.pending_vendors.toLocaleString('ar-DZ')}
+                    </p>
+                    {overview.pending_vendors > 0 && (
+                        <Link
+                            href="/admin/vendors?status=pending"
+                            className="inline-flex items-center mt-2 text-[11px] font-bold text-[var(--primary)] hover:underline underline-offset-4"
+                        >
+                            مراجعة الطلبات
+                        </Link>
+                    )}
+                </div>
+
+                <div className="card p-5">
+                    <div className="flex items-center gap-2.5 mb-2">
+                        <div className="p-2 rounded-lg bg-purple-500/10 text-purple-700 dark:text-purple-300">
+                            <Crown size={18} />
+                        </div>
+                        <p className="text-xs font-bold text-[var(--text-secondary)]">مشتركو Pro النشطون</p>
+                    </div>
+                    <p className="text-2xl font-bold font-drama" dir="ltr">
+                        {overview.pro_subscribers.toLocaleString('ar-DZ')}
+                    </p>
+                    <Link
+                        href="/admin/subscriptions"
+                        className="inline-flex items-center mt-2 text-[11px] font-bold text-[var(--primary)] hover:underline underline-offset-4"
+                    >
+                        إدارة الاشتراكات
+                    </Link>
+                </div>
+            </div>
+
+            <div className="card p-4 sm:p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <h2 className="text-lg font-bold font-drama">قائمة المطاعم</h2>
+                        <p className="text-[11px] font-bold text-[var(--text-secondary)] mt-1">
+                            {vendors.length.toLocaleString('ar-DZ')} مطعم معروض
+                        </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Link
+                            href="/admin/vendors"
+                            className="btn-secondary px-4 py-2 text-xs font-bold"
+                        >
+                            <Store size={14} />
+                            إدارة المطاعم
+                        </Link>
+                        <Link
+                            href="/admin/payouts"
+                            className="btn-secondary px-4 py-2 text-xs font-bold"
+                        >
+                            <Banknote size={14} />
+                            إدارة التحويلات
+                        </Link>
+                    </div>
+                </div>
+
+                {vendors.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-[var(--border)] p-8 text-center text-sm text-[var(--text-secondary)]">
+                        لا توجد مطاعم مسجلة بعد.
+                    </div>
+                ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+                        {vendors.map((vendor) => {
+                            const status = vendorStatus(vendor)
+                            const busy = busyId === vendor.id
+                            const isOpen = Boolean(vendor.is_open)
+                            const isPro = vendor.subscription_tier === 'pro'
+                            const displayName = vendor.name_ar || vendor.name
+                            const secondaryName =
+                                vendor.name_ar && vendor.name_ar !== vendor.name ? vendor.name : null
+
+                            return (
+                                <div
+                                    key={vendor.id}
+                                    className="rounded-2xl border border-[var(--border-light)] bg-[var(--background)]/40 p-4 flex flex-col gap-3 min-w-0"
+                                >
+                                    <div className="flex items-start justify-between gap-2">
+                                        <div className="min-w-0">
+                                            <p className="font-bold text-sm break-words">{displayName}</p>
+                                            {secondaryName && (
+                                                <p className="text-[11px] text-[var(--text-secondary)] break-words">
+                                                    {secondaryName}
+                                                </p>
+                                            )}
+                                            <p className="text-[11px] text-[var(--text-muted)] mt-0.5 break-all">
+                                                <bdi dir="ltr">@{vendor.username}</bdi>
+                                            </p>
+                                        </div>
+                                        <div className="flex flex-col items-end gap-1 shrink-0">
+                                            <span
+                                                className={`px-2.5 py-1 rounded-md text-[10px] font-bold border ${VENDOR_STATUS_META[status].badgeClass}`}
+                                            >
                                                 {VENDOR_STATUS_META[status].label}
                                             </span>
-                                        </td>
-                                        <td className="px-5 py-4 text-xs font-bold">
-                                            {vendor.subscription_tier === 'pro' ? 'Pro' : 'مجاني'}
-                                        </td>
-                                        <td className="px-5 py-4 font-bold" dir="ltr">{vendor.commission_rate}%</td>
-                                        <td className="px-5 py-4 text-[var(--text-secondary)]">{vendor.wilaya || '—'}</td>
-                                        <td className="px-5 py-4">
-                                            <div className="flex items-center gap-2">
-                                                {status === 'pending' && (
-                                                    <button
-                                                        type="button"
-                                                        disabled={busy}
-                                                        onClick={() => void runVendorAction(vendor, 'approve')}
-                                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--success)] text-white text-[11px] font-bold disabled:opacity-50"
-                                                    >
-                                                        <CheckCircle2 size={13} />
-                                                        اعتماد
-                                                    </button>
+                                            <span
+                                                className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                                                    isOpen
+                                                        ? 'bg-[var(--success)]/10 text-[var(--success-text)] border-[var(--success)]/20'
+                                                        : 'bg-[var(--text-secondary)]/10 text-[var(--text-secondary)] border-[var(--border)]'
+                                                }`}
+                                            >
+                                                {isOpen ? 'مفتوح' : 'مغلق'}
+                                            </span>
+                                        </div>
+                                    </div>
+
+                                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                                        <span
+                                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                                                isPro
+                                                    ? 'bg-purple-500/10 text-purple-700 dark:text-purple-300 border-purple-500/20'
+                                                    : 'bg-[var(--text-secondary)]/10 text-[var(--text-secondary)] border-[var(--border)]'
+                                            }`}
+                                        >
+                                            {isPro ? 'PRO' : 'مجاني'}
+                                        </span>
+                                        <span className="text-[var(--text-secondary)]">
+                                            العمولة:{' '}
+                                            <bdi dir="ltr" className="font-bold text-[var(--text-primary)]">
+                                                {vendor.commission_rate}%
+                                            </bdi>
+                                        </span>
+                                        <span className="text-[var(--text-secondary)]">
+                                            {vendor.wilaya || '—'}
+                                        </span>
+                                    </div>
+
+                                    <div className="flex flex-wrap items-center gap-2 mt-auto">
+                                        {status === 'pending' && (
+                                            <button
+                                                type="button"
+                                                disabled={busy}
+                                                onClick={() => void runVendorStatusUpdate(vendor, 'active')}
+                                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--primary)] text-[var(--on-primary)] text-xs font-bold disabled:opacity-50"
+                                            >
+                                                {busy ? (
+                                                    <Loader2 size={14} className="animate-spin" />
+                                                ) : (
+                                                    <CheckCircle2 size={14} />
                                                 )}
-                                                {status === 'suspended' && (
-                                                    <button
-                                                        type="button"
-                                                        disabled={busy}
-                                                        onClick={() => void runVendorAction(vendor, 'activate')}
-                                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--success)] text-white text-[11px] font-bold disabled:opacity-50"
-                                                    >
-                                                        <Play size={13} />
-                                                        تفعيل
-                                                    </button>
+                                                اعتماد
+                                            </button>
+                                        )}
+                                        {status === 'suspended' && (
+                                            <button
+                                                type="button"
+                                                disabled={busy}
+                                                onClick={() => void runVendorStatusUpdate(vendor, 'active')}
+                                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--primary)] text-[var(--on-primary)] text-xs font-bold disabled:opacity-50"
+                                            >
+                                                {busy ? (
+                                                    <Loader2 size={14} className="animate-spin" />
+                                                ) : (
+                                                    <Play size={14} />
                                                 )}
-                                                {status === 'active' && (
-                                                    <button
-                                                        type="button"
-                                                        disabled={busy}
-                                                        onClick={() => void runVendorAction(vendor, 'suspend')}
-                                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--error)]/10 border border-[var(--error)]/20 text-[var(--error)] text-[11px] font-bold disabled:opacity-50"
-                                                    >
-                                                        <PauseCircle size={13} />
-                                                        تعليق
-                                                    </button>
+                                                تفعيل
+                                            </button>
+                                        )}
+                                        {status === 'active' && (
+                                            <button
+                                                type="button"
+                                                disabled={busy}
+                                                onClick={() => void runVendorStatusUpdate(vendor, 'suspended')}
+                                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--error)]/10 border border-[var(--error)]/25 text-[var(--error-text)] text-xs font-bold disabled:opacity-50"
+                                            >
+                                                {busy ? (
+                                                    <Loader2 size={14} className="animate-spin" />
+                                                ) : (
+                                                    <PauseCircle size={14} />
                                                 )}
-                                                {busy && <Loader2 size={14} className="animate-spin text-[var(--text-muted)]" />}
-                                            </div>
-                                        </td>
-                                    </tr>
-                                )
-                            })}
-                        </tbody>
-                    </table>
-                </div>
+                                                تعليق
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+                            )
+                        })}
+                    </div>
+                )}
             </div>
         </div>
     )

@@ -6,9 +6,19 @@ import Link from 'next/link'
 import Image from 'next/image'
 import gsap from 'gsap'
 import { RestaurantCard } from '@/components'
-import { Search, History, SearchX, Compass, Sparkles, UtensilsCrossed, X, AlertTriangle } from 'lucide-react'
+import {
+    Search,
+    History,
+    SearchX,
+    Compass,
+    Sparkles,
+    UtensilsCrossed,
+    X,
+    AlertTriangle,
+    ChevronLeft,
+} from 'lucide-react'
 import { getRestaurantHref } from '@/lib/api/client'
-import { formatDa } from '@/lib/format'
+import { effectiveUnitPrice, formatDa } from '@/lib/format'
 import { useCatalogSearch } from '@/hooks/useCatalogSearch'
 
 type FilterType = 'all' | 'restaurants' | 'products'
@@ -47,7 +57,8 @@ export default function SearchPage() {
         isReady,
         isSearching,
         hasSearched,
-        error,
+        searchError,
+        categoriesError,
         retry,
         recentSearches,
         clearRecentSearches,
@@ -69,39 +80,71 @@ export default function SearchPage() {
     const visibleRestaurants = (activeFilter === 'all' || activeFilter === 'restaurants') ? restaurants : []
     const visibleProducts = (activeFilter === 'all' || activeFilter === 'products') ? products : []
     const totalResults = visibleRestaurants.length + visibleProducts.length
-    const showEmptyState = hasSearched && !isSearching && !error && totalResults === 0
+    const showEmptyState = hasSearched && !isSearching && !searchError && totalResults === 0
 
     const renderProducts = () => (
         <div className="grid grid-cols-1 gap-4 animate-stagger">
-            {visibleProducts.map((product) => (
-                <Link key={product.id} href={getRestaurantHref(product.restaurant_id)} className="block">
-                    <div className="card p-3 flex gap-4 group transition-all duration-300 hover:shadow-[var(--shadow-md)] hover:border-[var(--primary-light)] border border-[var(--border)] bg-[var(--surface)] rounded-[1.5rem]">
-                        {product.image_url ? (
-                            <div className="relative w-20 h-20 rounded-[1.2rem] overflow-hidden shrink-0 border border-[var(--border)] shadow-sm">
-                                <Image src={product.image_url} alt={product.name} fill className="object-cover group-hover:scale-110 transition-transform duration-500" />
-                            </div>
-                        ) : (
-                            <div className="relative w-20 h-20 rounded-[1.2rem] bg-[var(--background)] shrink-0 flex items-center justify-center border border-[var(--border)]">
-                                <UtensilsCrossed size={24} className="text-[var(--text-muted)]" />
-                            </div>
-                        )}
-                        <div className="flex-1 min-w-0 py-1 flex flex-col justify-center">
-                            <h3 className="font-bold text-base font-drama tracking-tight text-[var(--text-primary)] group-hover:text-[var(--primary)] transition-colors line-clamp-1">{product.name_ar || product.name}</h3>
-                            {(product.description_ar || product.description) && (
-                                <p className="text-sm font-medium text-[var(--text-muted)] mt-0.5 line-clamp-1">{product.description_ar || product.description}</p>
+            {visibleProducts.map((product) => {
+                const unitPrice = effectiveUnitPrice(product.price_da, product.discount_price_da)
+                const hasDiscount =
+                    typeof product.discount_price_da === 'number' &&
+                    product.discount_price_da > 0 &&
+                    product.discount_price_da < product.price_da
+                const displayName = product.name_ar || product.name
+                const restaurantName = product.restaurant_name_ar || product.restaurant_name
+
+                return (
+                    <Link
+                        key={product.id}
+                        href={getRestaurantHref(product.restaurant_id)}
+                        className="block"
+                        data-testid="search-product-card"
+                    >
+                        <div className="card p-3 flex gap-3 sm:gap-4 group transition-all duration-300 hover:shadow-[var(--shadow-md)] hover:border-[var(--primary-light)] border border-[var(--border)] bg-[var(--surface)] rounded-[1.5rem]">
+                            {product.image_url ? (
+                                <div className="relative w-20 h-20 rounded-[1.2rem] overflow-hidden shrink-0 border border-[var(--border)] shadow-sm">
+                                    <Image src={product.image_url} alt={displayName} fill className="object-cover group-hover:scale-110 transition-transform duration-500" />
+                                </div>
+                            ) : (
+                                <div className="relative w-20 h-20 rounded-[1.2rem] bg-[var(--background)] shrink-0 flex items-center justify-center border border-[var(--border)]">
+                                    <UtensilsCrossed size={24} className="text-[var(--text-muted)]" aria-hidden="true" />
+                                </div>
                             )}
-                            <div className="flex items-center justify-between mt-1.5">
-                                <p className="font-bold text-sm text-[var(--primary)] font-drama" dir="ltr">{formatDa(product.price_da)}</p>
-                                {(product.restaurant_name_ar || product.restaurant_name) && (
-                                    <span className="text-[11px] font-bold text-[var(--text-muted)] bg-[var(--background)] px-2 py-0.5 rounded-full border border-[var(--border)]">
-                                        {product.restaurant_name_ar || product.restaurant_name}
-                                    </span>
+                            <div className="flex-1 min-w-0 py-1 flex flex-col justify-center">
+                                <h3 className="font-bold text-base font-drama tracking-tight text-[var(--text-primary)] group-hover:text-[var(--primary)] transition-colors line-clamp-1">
+                                    {displayName}
+                                </h3>
+                                {(product.description_ar || product.description) && (
+                                    <p className="text-sm font-medium text-[var(--text-muted)] mt-0.5 line-clamp-1">
+                                        {product.description_ar || product.description}
+                                    </p>
                                 )}
+                                {restaurantName && (
+                                    <p className="text-[11px] font-bold text-[var(--text-muted)] mt-1 truncate">
+                                        {restaurantName}
+                                    </p>
+                                )}
+                                <div className="flex items-center justify-between gap-2 mt-1.5">
+                                    <div className="flex items-baseline gap-2 min-w-0">
+                                        <p className="font-bold text-sm text-[var(--primary)] font-drama shrink-0" dir="ltr">
+                                            {formatDa(unitPrice)}
+                                        </p>
+                                        {hasDiscount && (
+                                            <span className="text-[11px] text-[var(--text-muted)] line-through" dir="ltr">
+                                                {formatDa(product.price_da)}
+                                            </span>
+                                        )}
+                                    </div>
+                                    <span className="inline-flex items-center gap-1 shrink-0 text-[11px] font-bold text-[var(--primary)]">
+                                        عرض القائمة
+                                        <ChevronLeft size={13} aria-hidden="true" />
+                                    </span>
+                                </div>
                             </div>
                         </div>
-                    </div>
-                </Link>
-            ))}
+                    </Link>
+                )
+            })}
         </div>
     )
 
@@ -114,35 +157,35 @@ export default function SearchPage() {
     )
 
     return (
-        <div ref={containerRef} className="min-h-screen px-6 pt-8 bg-[var(--background)] max-w-7xl mx-auto">
-            <h1 className="text-3xl font-bold font-drama tracking-tight text-[var(--text-primary)] mb-6 animate-stagger">
+        <div ref={containerRef} className="min-h-screen px-6 pt-8 pb-10 bg-[var(--background)] max-w-7xl mx-auto">
+            <h1 className="text-2xl sm:text-3xl font-bold font-drama tracking-tight text-[var(--text-primary)] mb-6 animate-stagger">
                 اكتشف المذاق الأرقى
             </h1>
 
             {/* Search Input */}
             <div className="relative mb-6 animate-stagger group">
-                <div className="absolute inset-y-0 left-0 pl-5 flex items-center pointer-events-none text-[var(--text-muted)] group-focus-within:text-[var(--primary)] transition-colors">
-                    <Search size={20} />
+                <div className="pointer-events-none absolute inset-y-0 start-0 ps-5 flex items-center text-[var(--text-muted)] group-focus-within:text-[var(--primary)] transition-colors">
+                    <Search size={20} aria-hidden="true" />
                 </div>
                 <input
                     type="text"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="ابحث عن مطاعم، أطباق، أو فئات..."
-                    className="w-full pr-14 pl-14 py-4 bg-[var(--surface)] rounded-[2rem] border border-[var(--border)] focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary-soft)] outline-none transition-all text-sm font-medium shadow-[var(--shadow-sm)] hover:shadow-[var(--shadow-md)]"
+                    className="w-full ps-14 pe-12 py-4 bg-[var(--surface)] rounded-[2rem] border border-[var(--border)] focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary-soft)] outline-none transition-all text-sm font-medium shadow-[var(--shadow-sm)] hover:shadow-[var(--shadow-md)]"
                     autoFocus
                     data-testid="search-input"
+                    aria-label="البحث في المطاعم والأطباق"
                 />
                 {/* Close Button */}
                 <button
+                    type="button"
                     onClick={handleClose}
-                    className="absolute inset-y-0 right-0 pr-5 flex items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
-                    aria-label="Close search"
+                    className="absolute end-4 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-[var(--background)] border border-[var(--border)] flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--surface)] hover:text-[var(--text-primary)] hover:border-[var(--text-muted)] transition-all hover:scale-110 active:scale-95"
+                    aria-label="إغلاق البحث"
                     data-testid="search-close-button"
                 >
-                    <div className="w-8 h-8 rounded-full bg-[var(--background)] border border-[var(--border)] flex items-center justify-center hover:bg-[var(--surface)] hover:border-[var(--text-muted)] transition-all hover:scale-110 active:scale-95">
-                        <X size={16} />
-                    </div>
+                    <X size={16} aria-hidden="true" />
                 </button>
             </div>
 
@@ -162,7 +205,7 @@ export default function SearchPage() {
                             }`}
                     >
                         {filter.label}
-                        {hasSearched && debouncedQuery && !error && (
+                        {hasSearched && debouncedQuery && !searchError && (
                             <span className={`text-[11px] px-1.5 py-0.5 rounded-full ${activeFilter === filter.id
                                 ? 'bg-[var(--background)]/20'
                                 : 'bg-[var(--background)] border border-[var(--border)]'
@@ -177,11 +220,18 @@ export default function SearchPage() {
             {/* Content Area */}
             {!debouncedQuery ? (
                 <>
-                    {error && (
-                        <div className="mb-6 card p-4 border border-amber-500/30 bg-amber-500/5 flex items-center justify-between gap-4 animate-stagger">
-                            <div className="flex items-center gap-3 min-w-0">
-                                <AlertTriangle size={18} className="text-amber-600 shrink-0" />
-                                <p className="text-xs font-medium text-[var(--text-secondary)]">{error}</p>
+                    {categoriesError && (
+                        <div
+                            data-testid="categories-error"
+                            role="alert"
+                            className="mb-6 card p-4 border border-[var(--warning)]/30 bg-[var(--warning)]/10 flex items-start justify-between gap-4 animate-stagger"
+                        >
+                            <div className="flex items-start gap-3 min-w-0">
+                                <AlertTriangle size={18} className="text-[var(--warning-text)] shrink-0 mt-0.5" aria-hidden="true" />
+                                <div className="min-w-0">
+                                    <p className="text-xs font-bold text-[var(--text-primary)]">تعذّر تحميل التصنيفات</p>
+                                    <p className="text-xs font-medium text-[var(--text-secondary)] mt-0.5">{categoriesError}</p>
+                                </div>
                             </div>
                             <button
                                 onClick={retry}
@@ -194,15 +244,15 @@ export default function SearchPage() {
 
                     {/* Recent Searches */}
                     <section className="mb-10">
-                        <div className="flex items-center justify-between mb-4 animate-stagger">
+                        <div className="flex items-center justify-between gap-3 mb-4 animate-stagger">
                             <h2 className="font-bold text-xs uppercase text-[var(--text-muted)] flex items-center gap-2">
-                                <History size={16} />
+                                <History size={16} aria-hidden="true" />
                                 سجل البحث المميز
                             </h2>
                             <button
                                 onClick={clearRecentSearches}
                                 disabled={recentSearches.length === 0}
-                                className="text-[var(--primary)] text-[11px] font-bold uppercase hover:text-[var(--text-primary)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                                className="inline-flex items-center rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[11px] font-bold text-[var(--error-text)] transition-colors hover:border-[var(--error)] disabled:border-[var(--border)] disabled:text-[var(--text-muted)] disabled:cursor-not-allowed"
                             >
                                 مسح السجل
                             </button>
@@ -228,7 +278,7 @@ export default function SearchPage() {
                     {categories.length > 0 && (
                         <section className="pb-10">
                             <h2 className="font-bold text-xs uppercase text-[var(--text-muted)] mb-4 animate-stagger flex items-center gap-2">
-                                <Compass size={16} />
+                                <Compass size={16} aria-hidden="true" />
                                 استكشف التصنيفات
                             </h2>
                             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
@@ -239,7 +289,7 @@ export default function SearchPage() {
                                         className="animate-stagger group bg-[var(--surface)] p-4 rounded-[1.5rem] flex flex-col items-center justify-center gap-2 border border-[var(--border)] transition-all duration-300 hover:-translate-y-1 hover:shadow-[var(--shadow-md)] hover:border-[var(--primary-light)]"
                                     >
                                         <div className="w-11 h-11 rounded-[1.2rem] bg-[var(--background)] border border-[var(--border)] flex items-center justify-center text-[var(--primary)] group-hover:scale-110 transition-transform duration-300">
-                                            <UtensilsCrossed size={20} />
+                                            <UtensilsCrossed size={20} aria-hidden="true" />
                                         </div>
                                         <span className="font-bold text-xs mt-1 text-[var(--text-primary)] group-hover:text-[var(--primary)] transition-colors text-center">{cat.label}</span>
                                         <span className="text-[11px] font-medium text-[var(--text-muted)]">{cat.count} مطعم</span>
@@ -256,21 +306,21 @@ export default function SearchPage() {
                     <p className="text-[var(--text-secondary)] font-bold text-sm">جاري البحث عن الأفضل...</p>
                     <p className="text-[11px] text-[var(--text-muted)] mt-1 uppercase">يتم مسح المطاعم والوجبات</p>
                 </div>
-            ) : error ? (
+            ) : searchError ? (
                 /* Error State */
                 <div
                     className="animate-stagger text-center py-16 flex flex-col items-center justify-center"
                     data-testid="search-error"
                     role="alert"
                 >
-                    <div className="w-24 h-24 bg-amber-500/10 border-2 border-amber-500/30 rounded-[2rem] flex items-center justify-center mb-6">
-                        <AlertTriangle size={36} className="text-amber-600" strokeWidth={1.5} />
+                    <div className="w-24 h-24 bg-[var(--warning)]/10 border-2 border-[var(--warning)]/30 rounded-[2rem] flex items-center justify-center mb-6">
+                        <AlertTriangle size={36} className="text-[var(--warning-text)]" strokeWidth={1.5} aria-hidden="true" />
                     </div>
                     <h3 className="text-[var(--text-primary)] font-drama text-2xl mb-3 tracking-tight">تعذّر إكمال البحث</h3>
-                    <p className="text-sm font-medium text-[var(--text-secondary)] mb-6 max-w-xs">{error}</p>
+                    <p className="text-sm font-medium text-[var(--text-secondary)] mb-6 max-w-xs">{searchError}</p>
                     <button
                         onClick={retry}
-                        className="px-6 py-3 rounded-full text-xs font-bold bg-[var(--primary)] text-white hover:opacity-90 transition-opacity"
+                        className="px-6 py-3 rounded-full text-xs font-bold bg-[var(--primary)] text-[var(--on-primary)] hover:bg-[var(--primary-dark)] transition-colors"
                     >
                         إعادة المحاولة
                     </button>
@@ -285,10 +335,10 @@ export default function SearchPage() {
                 >
                     <div className="relative mb-8">
                         <div className="w-28 h-28 bg-[var(--surface)] border-2 border-dashed border-[var(--border)] rounded-[2.5rem] flex items-center justify-center shadow-[var(--shadow-sm)]">
-                            <SearchX size={40} className="text-[var(--text-muted)]" strokeWidth={1.5} />
+                            <SearchX size={40} className="text-[var(--text-muted)]" strokeWidth={1.5} aria-hidden="true" />
                         </div>
-                        <div className="absolute -top-2 -right-2 w-8 h-8 bg-[var(--primary-soft)] rounded-full flex items-center justify-center border border-[var(--primary-light)]">
-                            <Sparkles size={14} className="text-[var(--primary)]" />
+                        <div className="absolute -top-2 -end-2 w-8 h-8 bg-[var(--primary-soft)] rounded-full flex items-center justify-center border border-[var(--primary-light)]">
+                            <Sparkles size={14} className="text-[var(--primary)]" aria-hidden="true" />
                         </div>
                     </div>
                     {/* Hidden text for testing tools */}
@@ -308,7 +358,7 @@ export default function SearchPage() {
                             <button
                                 key={idx}
                                 onClick={() => setQuery(suggestion)}
-                                className="px-4 py-2 bg-[var(--primary-soft)] text-[var(--primary)] rounded-full text-xs font-bold transition-all hover:bg-[var(--primary)] hover:text-white hover:scale-105 active:scale-95 border border-[var(--primary-light)]"
+                                className="px-4 py-2 bg-[var(--surface)] text-[var(--primary)] rounded-full text-xs font-bold transition-all hover:bg-[var(--primary)] hover:text-[var(--on-primary)] hover:scale-105 active:scale-95 border border-[var(--primary-light)]"
                             >
                                 {suggestion}
                             </button>
@@ -352,7 +402,7 @@ export default function SearchPage() {
                     {activeFilter === 'restaurants' && visibleRestaurants.length === 0 && (
                         <div className="text-center py-12 animate-stagger">
                             <div className="w-16 h-16 bg-[var(--surface)] border border-dashed border-[var(--border)] rounded-[1.5rem] flex items-center justify-center mx-auto mb-4">
-                                <SearchX size={24} className="text-[var(--text-muted)]" />
+                                <SearchX size={24} className="text-[var(--text-muted)]" aria-hidden="true" />
                             </div>
                             <p className="text-sm font-bold text-[var(--text-primary)] mb-1">لا توجد مطاعم تطابق بحثك</p>
                             <p className="text-xs text-[var(--text-muted)]">جرّب تبديل الفلتر إلى &quot;المنتجات&quot; أو &quot;الكل&quot;</p>
@@ -361,7 +411,7 @@ export default function SearchPage() {
                     {activeFilter === 'products' && visibleProducts.length === 0 && (
                         <div className="text-center py-12 animate-stagger">
                             <div className="w-16 h-16 bg-[var(--surface)] border border-dashed border-[var(--border)] rounded-[1.5rem] flex items-center justify-center mx-auto mb-4">
-                                <SearchX size={24} className="text-[var(--text-muted)]" />
+                                <SearchX size={24} className="text-[var(--text-muted)]" aria-hidden="true" />
                             </div>
                             <p className="text-sm font-bold text-[var(--text-primary)] mb-1">لا توجد وجبات تطابق بحثك</p>
                             <p className="text-xs text-[var(--text-muted)]">جرّب تبديل الفلتر إلى &quot;المطاعم&quot; أو &quot;الكل&quot;</p>

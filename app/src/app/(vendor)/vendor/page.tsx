@@ -16,10 +16,23 @@ import {
     RefreshCw,
     Settings,
     Star,
+    Store,
     Truck,
 } from 'lucide-react'
-import { fetchVendorOverview } from '@/lib/api/client'
-import { formatDa, ORDER_STATUS_META } from '@/lib/format'
+import {
+    ApiError,
+    fetchVendorOverview,
+    fetchVendorRestaurants,
+    updateVendorPanicMode,
+    updateVendorSettings,
+} from '@/lib/api/client'
+import {
+    formatDa,
+    formatRelativeTime,
+    getVendorStatus,
+    ORDER_STATUS_META,
+    VENDOR_STATUS_META,
+} from '@/lib/format'
 import type { Order, Restaurant } from '@/lib/types'
 
 interface VendorOverviewStats {
@@ -36,15 +49,210 @@ interface VendorOverviewResponse {
     recent_orders: Order[]
 }
 
-export default function VendorDashboard() {
-    const [overview, setOverview] = useState<VendorOverviewResponse | null>(null)
-    const [loading, setLoading] = useState(true)
-    const [error, setError] = useState<string | null>(null)
-    const [reloadKey, setReloadKey] = useState(0)
+const RESTAURANT_STORAGE_KEY = 'jameats_selected_restaurant_id'
+const RESTAURANT_CHANGE_EVENT = 'jameats:vendor-restaurant-change'
+
+interface RestaurantSelectionDetail {
+    restaurantId?: string | null
+    error?: string | null
+}
+
+function getErrorMessage(error: unknown, fallback: string): string {
+    if (error instanceof ApiError) {
+        if (error.code === 'RESTAURANT_SUSPENDED') {
+            return 'المنشأة موقوفة من قبل الإدارة ولا يمكن تعديلها حالياً.'
+        }
+        return error.message || fallback
+    }
+    if (error instanceof Error && error.message) return error.message
+    return fallback
+}
+
+function readInitialRestaurantId(): string | null {
+    if (typeof window === 'undefined') return null
+    try {
+        const fromUrl = new URLSearchParams(window.location.search).get('restaurant_id')?.trim()
+        if (fromUrl) return fromUrl
+        return window.localStorage.getItem(RESTAURANT_STORAGE_KEY)?.trim() || null
+    } catch {
+        return null
+    }
+}
+
+function useVendorRestaurantSelection() {
+    const [restaurantId, setRestaurantId] = useState<string | null>(null)
+    const [ready, setReady] = useState(false)
+    const [selectionError, setSelectionError] = useState<string | null>(null)
 
     useEffect(() => {
         let cancelled = false
-        fetchVendorOverview()
+        let fallbackTimer: ReturnType<typeof setTimeout> | null = null
+
+        const clearFallback = () => {
+            if (fallbackTimer) {
+                clearTimeout(fallbackTimer)
+                fallbackTimer = null
+            }
+        }
+
+        const applySelection = (nextId: string | null, error: string | null) => {
+            if (cancelled) return
+            setRestaurantId(nextId)
+            setSelectionError(error)
+            setReady(true)
+        }
+
+        const initial = readInitialRestaurantId()
+        if (initial) {
+            applySelection(initial, null)
+        } else {
+            fallbackTimer = setTimeout(() => {
+                fetchVendorRestaurants()
+                    .then(({ restaurants }) => {
+                        if (cancelled) return
+                        const urlId = new URLSearchParams(window.location.search)
+                            .get('restaurant_id')
+                            ?.trim() || ''
+                        let storedId = ''
+                        try {
+                            storedId = window.localStorage.getItem(RESTAURANT_STORAGE_KEY)?.trim() || ''
+                        } catch {
+                            storedId = ''
+                        }
+                        const validId = [urlId, storedId].find(
+                            (candidate) =>
+                                candidate !== '' &&
+                                restaurants.some((restaurant) => restaurant.id === candidate)
+                        )
+                        const chosen = validId || restaurants[0]?.id || null
+                        if (chosen) {
+                            try {
+                                window.localStorage.setItem(RESTAURANT_STORAGE_KEY, chosen)
+                            } catch {
+                                // Ignore storage errors.
+                            }
+                        }
+                        applySelection(chosen, null)
+                    })
+                    .catch((err) => {
+                        applySelection(null, getErrorMessage(err, 'تعذر تحميل قائمة المنشآت'))
+                    })
+            }, 500)
+        }
+
+        const handleChange = (event: Event) => {
+            clearFallback()
+            const detail = (event as CustomEvent<RestaurantSelectionDetail>).detail
+            const nextId =
+                typeof detail?.restaurantId === 'string' && detail.restaurantId.trim()
+                    ? detail.restaurantId.trim()
+                    : null
+            applySelection(nextId, detail?.error ?? null)
+        }
+
+        window.addEventListener(RESTAURANT_CHANGE_EVENT, handleChange)
+        return () => {
+            cancelled = true
+            clearFallback()
+            window.removeEventListener(RESTAURANT_CHANGE_EVENT, handleChange)
+        }
+    }, [])
+
+    return { restaurantId, ready, selectionError }
+}
+
+function isEffectivePanicActive(
+    panicMode: boolean,
+    panicUntil: string | null | undefined,
+    nowMs: number
+): boolean {
+    if (!panicMode) return false
+    if (!panicUntil) return true
+    const untilMs = new Date(panicUntil).getTime()
+    if (!Number.isFinite(untilMs)) return true
+    return untilMs > nowMs
+}
+
+function formatClockTime(iso: string): string {
+    const date = new Date(iso)
+    if (Number.isNaN(date.getTime())) return iso
+    return date.toLocaleTimeString('ar-DZ', { hour: '2-digit', minute: '2-digit' })
+}
+
+function ModerationBanner({ restaurant }: { restaurant: Restaurant }) {
+    const status = getVendorStatus(restaurant)
+    if (status === 'active') return null
+    const meta = VENDOR_STATUS_META[status]
+    return (
+        <div
+            role="status"
+            className={`flex items-start gap-3 rounded-2xl border px-4 py-3 text-sm font-semibold ${meta.badgeClass}`}
+        >
+            <AlertTriangle size={18} className="mt-0.5 shrink-0" />
+            <div className="min-w-0">
+                <p className="font-bold">{meta.label}</p>
+                <p className="mt-1 text-xs leading-relaxed">
+                    {status === 'pending'
+                        ? 'منشأتك قيد المراجعة من قبل الإدارة. قد تتطلب بعض العمليات الاعتماد أولاً.'
+                        : 'تم إيقاف المنشأة من قبل الإدارة. لا يمكن تعديل البيانات أو استقبال الطلبات حتى إعادة تفعيلها.'}
+                </p>
+            </div>
+        </div>
+    )
+}
+
+function NoRestaurantState({ error }: { error?: string | null }) {
+    return (
+        <div className="card mx-auto flex max-w-lg flex-col items-center gap-3 p-8 text-center">
+            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[var(--primary-soft)] text-[var(--primary)]">
+                <Store size={26} />
+            </div>
+            <h1 className="text-xl font-bold font-drama">
+                {error ? 'تعذر تحميل المنشآت' : 'لا توجد منشأة مرتبطة بحسابك'}
+            </h1>
+            <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
+                {error
+                    ? error
+                    : 'لم نعثر على أي منشأة مسجلة لهذا الحساب. تواصل مع الإدارة لإضافة منشأتك أو تحقق من رابط المنشأة.'}
+            </p>
+            {error && (
+                <button
+                    type="button"
+                    onClick={() => window.location.reload()}
+                    className="inline-flex items-center gap-2 rounded-xl bg-[var(--primary)] px-5 py-2.5 text-sm font-bold text-[var(--on-primary)]"
+                >
+                    <RefreshCw size={15} />
+                    إعادة المحاولة
+                </button>
+            )}
+        </div>
+    )
+}
+
+export default function VendorDashboard() {
+    const { restaurantId, ready: selectionReady, selectionError } = useVendorRestaurantSelection()
+    const [overview, setOverview] = useState<VendorOverviewResponse | null>(null)
+    const [loading, setLoading] = useState(true)
+    const [error, setError] = useState<string | null>(null)
+    const [actionError, setActionError] = useState<string | null>(null)
+    const [reloadKey, setReloadKey] = useState(0)
+    const [statusBusy, setStatusBusy] = useState<'open' | 'panic' | null>(null)
+    const [nowMs, setNowMs] = useState(0)
+
+    useEffect(() => {
+        if (!selectionReady) return
+        setOverview(null)
+        setError(null)
+        setActionError(null)
+        setStatusBusy(null)
+        setLoading(Boolean(restaurantId))
+    }, [selectionReady, restaurantId])
+
+    useEffect(() => {
+        if (!selectionReady || !restaurantId) return
+        let cancelled = false
+        setLoading(true)
+        fetchVendorOverview(restaurantId)
             .then((res) => {
                 if (cancelled) return
                 setOverview(res)
@@ -52,7 +260,7 @@ export default function VendorDashboard() {
             })
             .catch((err) => {
                 if (cancelled) return
-                setError(err instanceof Error ? err.message : 'تعذر تحميل بيانات المنشأة')
+                setError(getErrorMessage(err, 'تعذر تحميل بيانات المنشأة'))
             })
             .finally(() => {
                 if (!cancelled) setLoading(false)
@@ -60,12 +268,38 @@ export default function VendorDashboard() {
         return () => {
             cancelled = true
         }
-    }, [reloadKey])
+    }, [selectionReady, restaurantId, reloadKey])
+
+    const panicModeRaw = overview?.restaurant.panic_mode ?? false
+    const panicUntil = overview?.restaurant.panic_until ?? null
+
+    useEffect(() => {
+        if (!panicModeRaw || !panicUntil) return
+        const untilMs = new Date(panicUntil).getTime()
+        if (!Number.isFinite(untilMs)) return
+        const remaining = untilMs - Date.now()
+        if (remaining <= 0) return
+        const timer = setTimeout(() => setNowMs(Date.now()), remaining + 100)
+        return () => clearTimeout(timer)
+    }, [panicModeRaw, panicUntil])
 
     const retry = () => {
         setLoading(true)
         setError(null)
         setReloadKey((key) => key + 1)
+    }
+
+    if (!selectionReady) {
+        return (
+            <div className="flex flex-col items-center justify-center gap-3 py-24 text-[var(--text-secondary)]">
+                <Loader2 className="w-7 h-7 animate-spin text-[var(--primary)]" />
+                <p role="status" className="text-sm font-semibold">جارٍ تحميل لوحة المنشأة...</p>
+            </div>
+        )
+    }
+
+    if (!restaurantId) {
+        return <NoRestaurantState error={selectionError} />
     }
 
     if (loading && !overview) {
@@ -80,12 +314,12 @@ export default function VendorDashboard() {
     if (error && !overview) {
         return (
             <div role="alert" className="card p-8 flex flex-col items-center gap-4 text-center">
-                <AlertTriangle className="w-8 h-8 text-[var(--error)]" />
+                <AlertTriangle className="w-8 h-8 text-[var(--error-text)]" />
                 <p className="font-bold">{error}</p>
                 <button
                     type="button"
                     onClick={retry}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--primary)] text-white font-bold text-sm"
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--primary)] text-[var(--on-primary)] font-bold text-sm"
                 >
                     <RefreshCw size={15} />
                     إعادة المحاولة
@@ -97,37 +331,107 @@ export default function VendorDashboard() {
     if (!overview) return null
 
     const { restaurant, stats, recent_orders: recentOrders } = overview
+    const vendorStatus = getVendorStatus(restaurant)
+    const statusMeta = VENDOR_STATUS_META[vendorStatus]
+    const isSuspended = vendorStatus === 'suspended' || !restaurant.is_active
+    const isOpen = restaurant.is_open !== false
+    const panicActive = isEffectivePanicActive(
+        restaurant.panic_mode,
+        restaurant.panic_until,
+        Math.max(nowMs, Date.now())
+    )
+
+    const withRestaurantQuery = (href: string) =>
+        `${href}?restaurant_id=${encodeURIComponent(restaurantId)}`
+
+    const handleToggleOpen = async () => {
+        if (statusBusy) return
+        if (isSuspended) {
+            setActionError('المنشأة موقوفة من قبل الإدارة ولا يمكن تعديل حالة الاستقبال.')
+            return
+        }
+        setStatusBusy('open')
+        setActionError(null)
+        try {
+            const { restaurant: updated } = await updateVendorSettings(
+                { is_open: !isOpen },
+                restaurantId
+            )
+            setOverview((current) =>
+                current ? { ...current, restaurant: updated } : current
+            )
+        } catch (err) {
+            setActionError(getErrorMessage(err, 'تعذر تحديث حالة استقبال الطلبات'))
+        } finally {
+            setStatusBusy(null)
+        }
+    }
+
+    const handleTogglePanic = async () => {
+        if (statusBusy) return
+        if (isSuspended) {
+            setActionError('المنشأة موقوفة من قبل الإدارة ولا يمكن تعديل وضع الطوارئ.')
+            return
+        }
+        setStatusBusy('panic')
+        setActionError(null)
+        try {
+            const { restaurant: updated } = await updateVendorPanicMode(
+                !panicActive,
+                undefined,
+                restaurantId
+            )
+            setOverview((current) =>
+                current ? { ...current, restaurant: updated } : current
+            )
+        } catch (err) {
+            setActionError(getErrorMessage(err, 'تعذر تحديث وضع الطوارئ'))
+        } finally {
+            setStatusBusy(null)
+        }
+    }
 
     const actions = [
-        { href: '/vendor/kitchen', label: 'لوحة المطبخ', icon: ChefHat, badge: stats.active_orders, accent: true },
-        { href: '/vendor/menu', label: 'إدارة القائمة', icon: BookOpen, badge: 0, accent: false },
-        { href: '/vendor/delivery', label: 'أسطول التوصيل', icon: Truck, badge: 0, accent: false },
-        { href: '/vendor/earnings', label: 'الأرباح والعمولات', icon: Landmark, badge: 0, accent: false },
-        { href: '/vendor/settings', label: 'إعدادات المنشأة', icon: Settings, badge: 0, accent: false },
+        {
+            href: withRestaurantQuery('/vendor/kitchen'),
+            label: 'لوحة المطبخ',
+            icon: ChefHat,
+            badge: stats.active_orders,
+            accent: true,
+        },
+        { href: withRestaurantQuery('/vendor/menu'), label: 'إدارة القائمة', icon: BookOpen, badge: 0, accent: false },
+        { href: withRestaurantQuery('/vendor/delivery'), label: 'أسطول التوصيل', icon: Truck, badge: 0, accent: false },
+        { href: withRestaurantQuery('/vendor/earnings'), label: 'الأرباح والعمولات', icon: Landmark, badge: 0, accent: false },
+        { href: withRestaurantQuery('/vendor/settings'), label: 'إعدادات المنشأة', icon: Settings, badge: 0, accent: false },
         { href: '/', label: 'واجهة المتجر', icon: Home, badge: 0, accent: false },
     ]
 
     return (
         <div className="space-y-8">
             <header className="flex flex-wrap items-start justify-between gap-4">
-                <div>
+                <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2 mb-2">
                         <span
+                            className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${statusMeta.badgeClass}`}
+                        >
+                            {statusMeta.label}
+                        </span>
+                        <span
                             className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${
-                                restaurant.is_active
-                                    ? 'bg-[var(--success)]/10 text-[var(--success)] border-[var(--success)]/20'
-                                    : 'bg-[var(--error)]/10 text-[var(--error)] border-[var(--error)]/20'
+                                isOpen
+                                    ? 'bg-[var(--success)]/10 text-[var(--success-text)] border-[var(--success)]/20'
+                                    : 'bg-[var(--error)]/10 text-[var(--error-text)] border-[var(--error)]/20'
                             }`}
                         >
-                            {restaurant.is_active ? 'مفتوح' : 'مغلق'}
+                            {isOpen ? 'مفتوح' : 'مغلق'}
                         </span>
-                        {restaurant.panic_mode && (
-                            <span className="px-2.5 py-1 rounded-full text-[10px] font-bold border bg-[var(--error)]/10 text-[var(--error)] border-[var(--error)]/20">
+                        {panicActive && (
+                            <span className="px-2.5 py-1 rounded-full text-[10px] font-bold border bg-[var(--error)]/10 text-[var(--error-text)] border-[var(--error)]/20">
                                 وضع الطوارئ
                             </span>
                         )}
                     </div>
-                    <h1 className="text-2xl md:text-3xl font-bold font-drama tracking-tight">
+                    <h1 className="text-2xl md:text-3xl font-bold font-drama tracking-tight break-words">
                         مرحباً، {restaurant.name}
                     </h1>
                     <p className="text-xs font-bold uppercase tracking-widest text-[var(--text-muted)] mt-1">
@@ -146,13 +450,13 @@ export default function VendorDashboard() {
                         <RefreshCw size={18} className={loading ? 'animate-spin' : ''} />
                     </button>
                     <Link
-                        href="/vendor/kitchen"
+                        href={withRestaurantQuery('/vendor/kitchen')}
                         aria-label={`طلبات المطبخ النشطة: ${stats.active_orders}`}
                         className="relative p-3 rounded-full bg-[var(--surface)] border border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--primary)] transition-colors"
                     >
                         <Bell size={18} />
                         {stats.active_orders > 0 && (
-                            <span className="absolute -top-1 -left-1 min-w-5 h-5 px-1 rounded-full bg-[var(--error)] text-white text-[10px] font-bold flex items-center justify-center">
+                            <span className="absolute -top-1 -end-1 min-w-5 h-5 px-1 rounded-full bg-[var(--error-text)] text-[var(--on-primary)] text-[10px] font-bold flex items-center justify-center">
                                 {stats.active_orders}
                             </span>
                         )}
@@ -163,58 +467,161 @@ export default function VendorDashboard() {
                 </div>
             </header>
 
+            <ModerationBanner restaurant={restaurant} />
+
             {error && (
-                <div role="alert" className="flex items-center gap-3 rounded-2xl border border-[var(--error)]/30 bg-[var(--error)]/10 px-4 py-3 text-sm font-semibold text-[var(--error)]">
-                    <AlertTriangle size={16} />
-                    {error}
+                <div
+                    role="alert"
+                    className="flex flex-wrap items-center gap-3 rounded-2xl border border-[var(--error)]/30 bg-[var(--error)]/10 px-4 py-3 text-sm font-semibold text-[var(--error-text)]"
+                >
+                    <AlertTriangle size={16} className="shrink-0" />
+                    <span className="min-w-0 break-words">{error}</span>
+                    <button type="button" onClick={retry} className="ms-auto text-xs underline">
+                        إعادة المحاولة
+                    </button>
                 </div>
             )}
 
-            <section aria-label="مؤشرات الأداء" className="grid grid-cols-2 lg:grid-cols-5 gap-4">
-                <div className="card p-5">
-                    <div className="flex items-center gap-2 mb-3">
-                        <ReceiptText size={17} className="text-[var(--primary)]" />
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">طلبات اليوم</span>
+            {actionError && (
+                <div
+                    role="alert"
+                    className="flex flex-wrap items-center gap-3 rounded-2xl border border-[var(--error)]/30 bg-[var(--error)]/10 px-4 py-3 text-sm font-semibold text-[var(--error-text)]"
+                >
+                    <AlertTriangle size={16} className="shrink-0" />
+                    <span className="min-w-0 break-words">{actionError}</span>
+                    <button
+                        type="button"
+                        onClick={() => setActionError(null)}
+                        className="ms-auto text-xs underline"
+                    >
+                        إغلاق
+                    </button>
+                </div>
+            )}
+
+            <section className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="card p-5 flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex min-w-0 items-center gap-3">
+                        <div
+                            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                                isOpen
+                                    ? 'bg-[var(--success)]/10 text-[var(--success-text)]'
+                                    : 'bg-[var(--error)]/10 text-[var(--error-text)]'
+                            }`}
+                        >
+                            <Store size={19} />
+                        </div>
+                        <div className="min-w-0">
+                            <h2 className="font-bold">استقبال الطلبات</h2>
+                            <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                                {isOpen
+                                    ? 'المنشأة مفتوحة وتستقبل الطلبات حالياً'
+                                    : 'المنشأة مغلقة ولا تستقبل طلبات جديدة'}
+                            </p>
+                        </div>
                     </div>
-                    <p className="text-3xl font-drama font-bold">{stats.today_orders.toLocaleString()}</p>
+                    <button
+                        type="button"
+                        onClick={() => void handleToggleOpen()}
+                        disabled={isSuspended || statusBusy !== null}
+                        aria-pressed={isOpen}
+                        className={`px-4 py-2 rounded-full text-xs font-bold border disabled:opacity-50 ${
+                            isOpen
+                                ? 'bg-[var(--success)]/10 text-[var(--success-text)] border-[var(--success)]/20'
+                                : 'bg-[var(--error)]/10 text-[var(--error-text)] border-[var(--error)]/20'
+                        }`}
+                    >
+                        {statusBusy === 'open' ? 'جارٍ التحديث...' : isOpen ? 'مفتوح' : 'مغلق'}
+                    </button>
                 </div>
 
-                <div className="card p-5">
+                <div className="card p-5 flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex min-w-0 items-center gap-3">
+                        <div
+                            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                                panicActive
+                                    ? 'bg-[var(--error)]/10 text-[var(--error-text)]'
+                                    : 'bg-[var(--warning)]/10 text-[var(--warning-text)]'
+                            }`}
+                        >
+                            <AlertTriangle size={19} />
+                        </div>
+                        <div className="min-w-0">
+                            <h2 className="font-bold">وضع الطوارئ</h2>
+                            <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                                {panicActive
+                                    ? restaurant.panic_until
+                                        ? `نشط حتى ${formatClockTime(restaurant.panic_until)} — استقبال الطلبات متوقف`
+                                        : 'نشط بدون مدة محددة — استقبال الطلبات متوقف'
+                                    : 'غير نشط — استقبال الطلبات طبيعي'}
+                            </p>
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => void handleTogglePanic()}
+                        disabled={isSuspended || statusBusy !== null}
+                        aria-pressed={panicActive}
+                        className={`px-4 py-2 rounded-full text-xs font-bold border disabled:opacity-50 ${
+                            panicActive
+                                ? 'bg-[var(--error-text)] text-[var(--on-primary)] border-[var(--error-text)]'
+                                : 'bg-[var(--warning)]/10 text-[var(--warning-text)] border-[var(--warning)]/20'
+                        }`}
+                    >
+                        {statusBusy === 'panic'
+                            ? 'جارٍ التحديث...'
+                            : panicActive
+                                ? 'إيقاف الطوارئ'
+                                : 'تفعيل الطوارئ'}
+                    </button>
+                </div>
+            </section>
+
+            <section aria-label="مؤشرات الأداء" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+                <div className="card p-5 min-w-0">
                     <div className="flex items-center gap-2 mb-3">
-                        <Banknote size={17} className="text-[var(--primary)]" />
+                        <ReceiptText size={17} className="text-[var(--primary)] shrink-0" />
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">طلبات اليوم</span>
+                    </div>
+                    <p className="text-2xl sm:text-3xl font-drama font-bold">{stats.today_orders.toLocaleString()}</p>
+                </div>
+
+                <div className="card p-5 min-w-0">
+                    <div className="flex items-center gap-2 mb-3">
+                        <Banknote size={17} className="text-[var(--primary)] shrink-0" />
                         <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">إيرادات اليوم</span>
                     </div>
-                    <p className="text-2xl sm:text-3xl font-drama font-bold text-[var(--primary)]" dir="ltr">
+                    <p className="text-xl sm:text-2xl lg:text-3xl font-drama font-bold text-[var(--primary)] break-words" dir="ltr">
                         {formatDa(stats.today_revenue_da)}
                     </p>
                 </div>
 
-                <div className="card p-5 relative overflow-hidden">
+                <div className="card p-5 relative overflow-hidden min-w-0">
                     <div className="flex items-center gap-2 mb-3 relative z-10">
-                        <Clock size={17} className="text-[var(--warning)]" />
+                        <Clock size={17} className="text-[var(--warning-text)] shrink-0" />
                         <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">الطلبات النشطة</span>
                     </div>
-                    <p className="text-3xl font-drama font-bold text-[var(--warning)] relative z-10">
+                    <p className="text-2xl sm:text-3xl font-drama font-bold text-[var(--warning-text)] relative z-10">
                         {stats.active_orders.toLocaleString()}
                     </p>
                 </div>
 
-                <div className="card p-5">
+                <div className="card p-5 min-w-0">
                     <div className="flex items-center gap-2 mb-3">
-                        <Landmark size={17} className="text-[var(--warning)]" />
+                        <Landmark size={17} className="text-[var(--warning-text)] shrink-0" />
                         <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">عمولات مستحقة</span>
                     </div>
-                    <p className="text-2xl sm:text-3xl font-drama font-bold text-[var(--warning)]" dir="ltr">
+                    <p className="text-xl sm:text-2xl lg:text-3xl font-drama font-bold text-[var(--warning-text)] break-words" dir="ltr">
                         {formatDa(stats.pending_commission_da)}
                     </p>
                 </div>
 
-                <div className="card p-5">
+                <div className="card p-5 min-w-0">
                     <div className="flex items-center gap-2 mb-3">
-                        <Star size={17} className="text-[var(--warning)] fill-[var(--warning)]" />
+                        <Star size={17} className="text-[var(--warning-text)] fill-[var(--warning-text)] shrink-0" />
                         <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">التقييم العام</span>
                     </div>
-                    <p className="text-3xl font-drama font-bold">{stats.rating.toFixed(1)}</p>
+                    <p className="text-2xl sm:text-3xl font-drama font-bold" dir="ltr">{stats.rating.toFixed(1)}</p>
                 </div>
             </section>
 
@@ -226,18 +633,18 @@ export default function VendorDashboard() {
                     {actions.map((item) => {
                         const Icon = item.icon
                         return (
-                            <Link key={item.href} href={item.href} className="group block h-full">
+                            <Link key={item.href} href={item.href} className="group block h-full min-w-0">
                                 <div
                                     className={`h-full p-5 rounded-[var(--radius-md)] relative flex flex-col items-center justify-center text-center transition-all duration-300 hover:scale-[1.02] active:scale-95 ${
                                         item.accent
-                                            ? 'bg-[var(--primary)] text-white'
+                                            ? 'bg-[var(--primary)] text-[var(--on-primary)]'
                                             : 'bg-[var(--background)] border border-[var(--border)] text-[var(--text-primary)]'
                                     }`}
                                 >
                                     <Icon size={26} strokeWidth={1.6} className="mb-3" />
-                                    <p className="text-xs font-bold tracking-wide">{item.label}</p>
+                                    <p className="text-xs font-bold tracking-wide break-words">{item.label}</p>
                                     {item.badge > 0 && (
-                                        <span className="absolute -top-2 -right-2 bg-[var(--error)] text-white text-[10px] font-bold min-w-6 h-6 px-1 rounded-full flex items-center justify-center border-2 border-[var(--surface)]">
+                                        <span className="absolute -top-2 -end-2 bg-[var(--error-text)] text-[var(--on-primary)] text-[10px] font-bold min-w-6 h-6 px-1 rounded-full flex items-center justify-center border-2 border-[var(--surface)]">
                                             {item.badge}
                                         </span>
                                     )}
@@ -249,9 +656,9 @@ export default function VendorDashboard() {
             </section>
 
             <section className="card p-6">
-                <div className="flex items-center justify-between gap-3 mb-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
                     <h2 className="text-sm font-bold uppercase tracking-widest text-[var(--text-muted)]">أحدث الطلبات</h2>
-                    <Link href="/vendor/kitchen" className="text-xs font-bold text-[var(--primary)]">
+                    <Link href={withRestaurantQuery('/vendor/kitchen')} className="text-xs font-bold text-[var(--primary)]">
                         عرض المطبخ
                     </Link>
                 </div>
@@ -263,18 +670,21 @@ export default function VendorDashboard() {
                         {recentOrders.map((order) => (
                             <Link
                                 key={order.id}
-                                href="/vendor/kitchen"
+                                href={withRestaurantQuery('/vendor/kitchen')}
                                 className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)]/40 transition-colors"
                             >
-                                <div className="flex items-center gap-3">
+                                <div className="flex flex-wrap items-center gap-3 min-w-0">
                                     <span className="text-base font-bold font-drama">#{order.order_number}</span>
-                                    <span className="text-sm text-[var(--text-secondary)]">
+                                    <span className="text-sm text-[var(--text-secondary)] break-words">
                                         {order.customer_name || 'عميل'}
                                     </span>
                                     <span
                                         className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${ORDER_STATUS_META[order.status].badgeClass}`}
                                     >
                                         {ORDER_STATUS_META[order.status].vendorLabel}
+                                    </span>
+                                    <span className="text-xs text-[var(--text-secondary)]">
+                                        {formatRelativeTime(order.created_at)}
                                     </span>
                                 </div>
                                 <div className="flex items-center gap-3 text-sm">

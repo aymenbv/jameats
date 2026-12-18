@@ -10,7 +10,8 @@ import {
     Save,
     Settings,
 } from 'lucide-react'
-import { fetchAdminSettings, updateAdminSettings } from '@/lib/api/client'
+import { ApiError, fetchAdminSettings, updateAdminSettings } from '@/lib/api/client'
+import { formatArabicDate } from '@/lib/format'
 import type { PlatformSettings } from '@/lib/types'
 
 interface SettingsFormState {
@@ -31,6 +32,55 @@ function toForm(settings: PlatformSettings): SettingsFormState {
         maintenance_mode: settings.maintenance_mode,
         support_phone: settings.support_phone,
     }
+}
+
+const DZ_PHONE_ALLOWED = /^[0-9+\- ().]+$/
+
+/** Mirrors the backend normalize_dz_phone rules so invalid numbers fail clearly before the API call. */
+function isValidDzPhone(input: string): boolean {
+    const trimmed = input.trim()
+    if (!trimmed || !DZ_PHONE_ALLOWED.test(trimmed)) return false
+    if ((trimmed.match(/\+/g) ?? []).length > 1) return false
+    const plusIndex = trimmed.indexOf('+')
+    if (plusIndex > 0) return false
+
+    const digits = trimmed.replace(/\D/g, '')
+    let national: string
+    if (digits.startsWith('00213') && digits.length === 14) {
+        national = digits.slice(5)
+    } else if (digits.length === 12 && digits.startsWith('213')) {
+        national = digits.slice(3)
+    } else if (digits.length === 10 && digits.startsWith('0')) {
+        national = digits.slice(1)
+    } else if (digits.length === 9 && !digits.startsWith('0')) {
+        national = digits
+    } else {
+        return false
+    }
+
+    return national.length === 9 && /^[567]/.test(national)
+}
+
+function settingsErrorMessage(err: unknown): string {
+    if (err instanceof ApiError) {
+        if (err.code === 'INVALID_SUPPORT_PHONE') {
+            return 'رقم الدعم الفني غير صالح: أدخل رقماً جزائرياً صحيحاً (مثال: +213555123456 أو 0555123456).'
+        }
+        if (err.code === 'INVALID_COMMISSION_RATE') {
+            return 'نسبة العمولة الافتراضية يجب أن تكون بين 0 و 100.'
+        }
+        if (err.code === 'INVALID_PRO_PRICE') {
+            return 'سعر خطة Pro يجب أن يكون رقماً صحيحاً غير سالب.'
+        }
+        if (err.code === 'INVALID_REFERRAL_REWARD') {
+            return 'مكافأة إحالة العميل يجب أن تكون رقماً صحيحاً غير سالب.'
+        }
+        if (err.code === 'INVALID_FREE_MONTHS') {
+            return 'أشهر الإعفاء لإحالة المطاعم يجب أن تكون بين 0 و 24.'
+        }
+        return err.message || 'تعذر حفظ الإعدادات'
+    }
+    return err instanceof Error ? err.message : 'تعذر حفظ الإعدادات'
 }
 
 export default function AdminSettingsPage() {
@@ -54,7 +104,11 @@ export default function AdminSettingsPage() {
                 setSettings(res)
                 setForm(toForm(res))
             } catch (err) {
-                if (!cancelled) setLoadError(err instanceof Error ? err.message : 'تعذر تحميل إعدادات المنصة')
+                if (!cancelled) {
+                    setLoadError(
+                        err instanceof Error ? err.message : 'تعذر تحميل إعدادات المنصة'
+                    )
+                }
             } finally {
                 if (!cancelled) setLoading(false)
             }
@@ -100,6 +154,10 @@ export default function AdminSettingsPage() {
             setSaveError('رقم الدعم الفني مطلوب')
             return
         }
+        if (!isValidDzPhone(phone)) {
+            setSaveError('أدخل رقم هاتف جزائري صحيحاً (مثال: +213555123456 أو 0555123456)')
+            return
+        }
 
         setSaving(true)
         setSaveError(null)
@@ -117,7 +175,7 @@ export default function AdminSettingsPage() {
             setForm(toForm(updated))
             setSaved(true)
         } catch (err) {
-            setSaveError(err instanceof Error ? err.message : 'تعذر حفظ الإعدادات')
+            setSaveError(settingsErrorMessage(err))
         } finally {
             setSaving(false)
         }
@@ -125,7 +183,10 @@ export default function AdminSettingsPage() {
 
     if (loading && !form) {
         return (
-            <div className="flex flex-col items-center justify-center gap-3 py-24 text-[var(--text-secondary)]">
+            <div
+                role="status"
+                className="flex flex-col items-center justify-center gap-3 py-24 text-[var(--text-secondary)]"
+            >
                 <Loader2 className="w-7 h-7 animate-spin text-[var(--primary)]" />
                 <p className="text-sm font-semibold">جارٍ تحميل إعدادات المنصة...</p>
             </div>
@@ -134,13 +195,13 @@ export default function AdminSettingsPage() {
 
     if (loadError && !form) {
         return (
-            <div className="card p-8 flex flex-col items-center gap-4 text-center">
-                <AlertTriangle className="w-8 h-8 text-[var(--error)]" />
-                <p className="font-bold">{loadError}</p>
+            <div role="alert" className="card p-8 flex flex-col items-center gap-4 text-center">
+                <AlertTriangle className="w-8 h-8 text-[var(--error-text)]" />
+                <p className="font-bold text-[var(--text-primary)]">{loadError}</p>
                 <button
                     type="button"
                     onClick={() => setReloadKey((k) => k + 1)}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--primary)] text-white font-bold text-sm"
+                    className="btn-primary px-5 py-2.5 text-xs font-bold"
                 >
                     <RefreshCw size={15} />
                     إعادة المحاولة
@@ -152,28 +213,34 @@ export default function AdminSettingsPage() {
     if (!form) return null
 
     return (
-        <div className="space-y-6">
+        <div className="space-y-6 min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-4">
-                <div>
+                <div className="min-w-0">
                     <h1 className="text-2xl md:text-3xl font-bold font-drama flex items-center gap-2">
-                        <Settings size={24} className="text-[var(--primary)]" />
+                        <Settings size={24} className="text-[var(--primary)] shrink-0" />
                         إعدادات المنصة
                     </h1>
-                    <p className="text-xs font-bold text-[var(--text-muted)] mt-1">
-                        التحكم في العمولات، أسعار Pro، مكافآت الإحالات، ووضع الصيانة
+                    <p className="text-xs font-bold text-[var(--text-secondary)] mt-1">
+                        التحكم في العمولات، أسعار Pro، مكافآت الإحالات، رقم الدعم، ووضع الصيانة
                     </p>
                 </div>
                 {settings && (
-                    <p className="text-[11px] text-[var(--text-muted)]" dir="ltr">
-                        آخر تحديث: {settings.updated_at.slice(0, 19).replace('T', ' ')}
-                    </p>
+                    <time
+                        dateTime={settings.updated_at}
+                        className="text-[11px] text-[var(--text-muted)]"
+                    >
+                        آخر تحديث: {formatArabicDate(settings.updated_at)}
+                    </time>
                 )}
             </div>
 
-            <form onSubmit={(e) => void handleSubmit(e)} className="card p-6 space-y-6">
+            <form onSubmit={(e) => void handleSubmit(e)} className="card p-5 sm:p-6 space-y-6">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                     <div>
-                        <label htmlFor="default-commission-rate" className="block text-xs font-bold text-[var(--text-secondary)] mb-2">
+                        <label
+                            htmlFor="default-commission-rate"
+                            className="block text-xs font-bold text-[var(--text-secondary)] mb-2"
+                        >
                             نسبة العمولة الافتراضية (%)
                         </label>
                         <input
@@ -187,13 +254,17 @@ export default function AdminSettingsPage() {
                             className="w-full !py-2.5 text-sm"
                             required
                         />
-                        <p className="text-[11px] text-[var(--text-muted)] mt-1.5">
-                            تُطبَّق على المطاعم في الباقة المجانية وعلى الاشتراكات غير Pro.
+                        <p className="text-[11px] text-[var(--text-secondary)] leading-5 mt-1.5">
+                            عند حفظ نسبة جديدة، تُحدَّث تلقائياً عمولة جميع المطاعم في الباقة المجانية
+                            (free) في نفس العملية؛ مطاعم PRO لا تتأثر.
                         </p>
                     </div>
 
                     <div>
-                        <label htmlFor="pro-plan-price" className="block text-xs font-bold text-[var(--text-secondary)] mb-2">
+                        <label
+                            htmlFor="pro-plan-price"
+                            className="block text-xs font-bold text-[var(--text-secondary)] mb-2"
+                        >
                             سعر خطة Pro الشهري (دج)
                         </label>
                         <input
@@ -206,11 +277,17 @@ export default function AdminSettingsPage() {
                             className="w-full !py-2.5 text-sm"
                             required
                         />
+                        <p className="text-[11px] text-[var(--text-secondary)] leading-5 mt-1.5">
+                            يُستخدم عند إنشاء أو تمديد اشتراكات PRO.
+                        </p>
                     </div>
 
                     <div>
-                        <label htmlFor="customer-referral-reward" className="block text-xs font-bold text-[var(--text-secondary)] mb-2">
-                            مكافأة إحالة العميل (نقاط ولاء / دج)
+                        <label
+                            htmlFor="customer-referral-reward"
+                            className="block text-xs font-bold text-[var(--text-secondary)] mb-2"
+                        >
+                            نقاط ولاء مكافأة إحالة العميل
                         </label>
                         <input
                             id="customer-referral-reward"
@@ -222,10 +299,16 @@ export default function AdminSettingsPage() {
                             className="w-full !py-2.5 text-sm"
                             required
                         />
+                        <p className="text-[11px] text-[var(--text-secondary)] leading-5 mt-1.5">
+                            تُضاف هذه النقاط إلى رصيد ولاء المُحيل عند اعتماد إحالة عميل.
+                        </p>
                     </div>
 
                     <div>
-                        <label htmlFor="vendor-referral-months" className="block text-xs font-bold text-[var(--text-secondary)] mb-2">
+                        <label
+                            htmlFor="vendor-referral-months"
+                            className="block text-xs font-bold text-[var(--text-secondary)] mb-2"
+                        >
                             أشهر الإعفاء لإحالة المطاعم
                         </label>
                         <input
@@ -239,36 +322,51 @@ export default function AdminSettingsPage() {
                             className="w-full !py-2.5 text-sm"
                             required
                         />
+                        <p className="text-[11px] text-[var(--text-secondary)] leading-5 mt-1.5">
+                            مدة اشتراك PRO المجاني (بعمولة 0%) لمطعم المُحيل عند اعتماد الإحالة. القيمة 0
+                            تعطّل اعتماد إحالات المطاعم.
+                        </p>
                     </div>
 
                     <div className="md:col-span-2">
-                        <label htmlFor="support-phone" className="block text-xs font-bold text-[var(--text-secondary)] mb-2">
+                        <label
+                            htmlFor="support-phone"
+                            className="block text-xs font-bold text-[var(--text-secondary)] mb-2"
+                        >
                             رقم الدعم الفني
                         </label>
                         <input
                             id="support-phone"
                             type="tel"
                             dir="ltr"
+                            inputMode="tel"
+                            autoComplete="tel"
+                            placeholder="+213555123456"
                             value={form.support_phone}
                             onChange={(e) => updateField('support_phone', e.target.value)}
                             className="w-full !py-2.5 text-sm"
                             required
                         />
+                        <p className="text-[11px] text-[var(--text-secondary)] leading-5 mt-1.5">
+                            رقم هاتف جزائري صحيح (مثال: +213555123456 أو 0555123456). يُحفظ بصيغة
+                            دولية موحّدة.
+                        </p>
                     </div>
 
                     <div className="md:col-span-2">
-                        <label className="flex items-center justify-between gap-4 rounded-2xl border border-[var(--border)] px-4 py-3 cursor-pointer">
-                            <div>
+                        <label className="flex items-start sm:items-center justify-between gap-4 rounded-2xl border border-[var(--border)] px-4 py-3 cursor-pointer">
+                            <div className="min-w-0">
                                 <p className="text-sm font-bold">وضع الصيانة</p>
-                                <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                                    عند التفعيل تُعلن المنصة حالة الصيانة وفق ما يقرأه التطبيق من الإعدادات.
+                                <p className="text-[11px] text-[var(--text-secondary)] mt-0.5 leading-5">
+                                    عند التفعيل تُعلن المنصة حالة الصيانة وفق ما يقرأه التطبيق من
+                                    الإعدادات العامة.
                                 </p>
                             </div>
                             <input
                                 type="checkbox"
                                 checked={form.maintenance_mode}
                                 onChange={(e) => updateField('maintenance_mode', e.target.checked)}
-                                className="h-5 w-5 accent-[var(--primary)]"
+                                className="h-5 w-5 shrink-0 mt-0.5 sm:mt-0 accent-[var(--primary)]"
                                 aria-label="وضع الصيانة"
                             />
                         </label>
@@ -276,20 +374,26 @@ export default function AdminSettingsPage() {
                 </div>
 
                 {saveError && (
-                    <div className="flex items-center gap-3 rounded-2xl border border-[var(--error)]/30 bg-[var(--error)]/10 px-4 py-3 text-sm font-semibold text-[var(--error)]">
-                        <AlertTriangle size={16} />
-                        {saveError}
+                    <div
+                        role="alert"
+                        className="flex items-start gap-3 rounded-2xl border border-[var(--error)]/30 bg-[var(--error)]/10 px-4 py-3 text-sm font-semibold text-[var(--error-text)]"
+                    >
+                        <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+                        <span className="min-w-0 break-words">{saveError}</span>
                     </div>
                 )}
 
                 {saved && (
-                    <div className="flex items-center gap-3 rounded-2xl border border-[var(--success)]/30 bg-[var(--success)]/10 px-4 py-3 text-sm font-semibold text-[var(--success)]">
-                        <CheckCircle2 size={16} />
-                        تم حفظ الإعدادات بنجاح
+                    <div
+                        role="status"
+                        className="flex items-start gap-3 rounded-2xl border border-[var(--success)]/30 bg-[var(--success)]/10 px-4 py-3 text-sm font-semibold text-[var(--success-text)]"
+                    >
+                        <CheckCircle2 size={16} className="mt-0.5 shrink-0" />
+                        <span className="min-w-0 break-words">تم حفظ الإعدادات بنجاح</span>
                     </div>
                 )}
 
-                <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-[var(--border-light)]">
+                <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2 border-t border-[var(--border-light)]">
                     <button
                         type="button"
                         disabled={saving || !settings}
@@ -299,14 +403,14 @@ export default function AdminSettingsPage() {
                             setSaveError(null)
                             setSaved(false)
                         }}
-                        className="px-4 py-2.5 rounded-xl border border-[var(--border)] text-xs font-bold text-[var(--text-secondary)] disabled:opacity-50"
+                        className="btn-secondary w-full sm:w-auto px-4 py-2.5 text-xs font-bold disabled:opacity-50"
                     >
                         إعادة تعيين
                     </button>
                     <button
                         type="submit"
                         disabled={saving}
-                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--primary)] text-white text-xs font-bold disabled:opacity-50"
+                        className="btn-primary w-full sm:w-auto px-5 py-2.5 text-xs font-bold disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                         {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
                         حفظ الإعدادات

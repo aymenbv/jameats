@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react'
 import {
     BadgeDollarSign,
+    Banknote,
     Crown,
     LayoutDashboard,
     Settings,
@@ -18,6 +19,7 @@ const NAV_ITEMS: readonly PortalNavItem[] = [
     { href: '/admin/commissions', label: 'العمولات', icon: BadgeDollarSign },
     { href: '/admin/subscriptions', label: 'الاشتراكات', icon: Crown },
     { href: '/admin/referrals', label: 'الإحالات', icon: Users },
+    { href: '/admin/payouts', label: 'التحويلات', icon: Banknote },
     { href: '/admin/settings', label: 'الإعدادات', icon: Settings },
 ]
 
@@ -29,6 +31,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
             baseHref="/admin"
             subtitle="لوحة الإدارة العليا"
             navItems={NAV_ITEMS}
+            navAriaLabel="تنقل لوحة الإدارة العليا"
             allowedRoles={ALLOWED_ROLES}
             checkingMessage="جارٍ التحقق من صلاحيات الإدارة..."
             defaultUserName="مدير النظام"

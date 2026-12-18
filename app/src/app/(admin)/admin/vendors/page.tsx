@@ -1,7 +1,7 @@
 'use client'
 
-import { useRouter } from 'next/navigation'
-import { useCallback, useEffect, useState } from 'react'
+import Link from 'next/link'
+import { Fragment, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import {
     AlertTriangle,
@@ -16,7 +16,13 @@ import {
     X,
 } from 'lucide-react'
 import { fetchAdminVendors, updateAdminVendor } from '@/lib/api/client'
-import { formatDa, formatShortDate as formatDate, getVendorStatus as vendorStatus, VENDOR_STATUS_META } from '@/lib/format'
+import {
+    formatDa,
+    formatShortDate as formatDate,
+    getVendorStatus as vendorStatus,
+    VENDOR_STATUS_META,
+} from '@/lib/format'
+import type { VendorAccountStatus } from '@/lib/format'
 import type { Restaurant } from '@/lib/types'
 
 type VendorFilterKey = 'all' | 'active' | 'pending' | 'suspended'
@@ -28,37 +34,190 @@ interface VendorsResponse {
     vendors: Restaurant[]
 }
 
-interface VendorUpdatePayload {
-    is_verified?: boolean
-    is_active?: boolean
-    commission_rate?: number
-    status?: 'active' | 'pending' | 'suspended'
-}
-
 const FILTERS: { key: VendorFilterKey; label: string }[] = [
     { key: 'all', label: 'الكل' },
     { key: 'active', label: 'نشط' },
-    { key: 'pending', label: 'معلق' },
+    { key: 'pending', label: 'بانتظار الاعتماد' },
     { key: 'suspended', label: 'موقوف' },
 ]
 
+const EMPTY_COUNTS = { all: 0, active: 0, pending: 0, suspended: 0 }
+
+function OpenBadge({ isOpen }: { isOpen: boolean }) {
+    return (
+        <span
+            className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                isOpen
+                    ? 'bg-[var(--success)]/10 text-[var(--success-text)] border-[var(--success)]/20'
+                    : 'bg-[var(--text-secondary)]/10 text-[var(--text-secondary)] border-[var(--border)]'
+            }`}
+        >
+            {isOpen ? 'مفتوح' : 'مغلق'}
+        </span>
+    )
+}
+
+function TierBadge({ tier }: { tier?: Restaurant['subscription_tier'] }) {
+    const isPro = tier === 'pro'
+    return (
+        <span
+            className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                isPro
+                    ? 'bg-purple-500/10 text-purple-700 dark:text-purple-300 border-purple-500/20'
+                    : 'bg-[var(--text-secondary)]/10 text-[var(--text-secondary)] border-[var(--border)]'
+            }`}
+        >
+            {isPro ? 'PRO' : 'مجاني'}
+        </span>
+    )
+}
+
+function StatusActionButton({
+    status,
+    busy,
+    onAction,
+}: {
+    status: VendorAccountStatus
+    busy: boolean
+    onAction: (next: 'active' | 'suspended') => void
+}) {
+    if (status === 'pending') {
+        return (
+            <button
+                type="button"
+                disabled={busy}
+                onClick={() => onAction('active')}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--primary)] text-[var(--on-primary)] text-xs font-bold disabled:opacity-50"
+            >
+                {busy ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle2 size={14} />}
+                اعتماد
+            </button>
+        )
+    }
+    if (status === 'suspended') {
+        return (
+            <button
+                type="button"
+                disabled={busy}
+                onClick={() => onAction('active')}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--primary)] text-[var(--on-primary)] text-xs font-bold disabled:opacity-50"
+            >
+                {busy ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
+                تفعيل
+            </button>
+        )
+    }
+    return (
+        <button
+            type="button"
+            disabled={busy}
+            onClick={() => onAction('suspended')}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--error)]/10 border border-[var(--error)]/25 text-[var(--error-text)] text-xs font-bold disabled:opacity-50"
+        >
+            {busy ? <Loader2 size={14} className="animate-spin" /> : <PauseCircle size={14} />}
+            تعليق
+        </button>
+    )
+}
+
+function CommissionEditor({
+    vendor,
+    idPrefix,
+    editing,
+    rateInput,
+    busy,
+    saving,
+    onStart,
+    onCancel,
+    onChange,
+    onSubmit,
+}: {
+    vendor: Restaurant
+    idPrefix: string
+    editing: boolean
+    rateInput: string
+    busy: boolean
+    saving: boolean
+    onStart: () => void
+    onCancel: () => void
+    onChange: (value: string) => void
+    onSubmit: (event: FormEvent<HTMLFormElement>) => void
+}) {
+    if (!editing) {
+        return (
+            <div className="flex flex-wrap items-center gap-2">
+                <span className="font-bold" dir="ltr">
+                    {vendor.commission_rate}%
+                </span>
+                <button
+                    type="button"
+                    onClick={onStart}
+                    disabled={busy}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--border)] text-[11px] font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-50"
+                    aria-label={`تعديل نسبة عمولة ${vendor.name}`}
+                >
+                    <Pencil size={12} />
+                    تعديل
+                </button>
+            </div>
+        )
+    }
+
+    return (
+        <form onSubmit={onSubmit} className="flex flex-wrap items-center gap-2">
+            <label htmlFor={`${idPrefix}-rate-${vendor.id}`} className="sr-only">
+                نسبة العمولة (%)
+            </label>
+            <input
+                id={`${idPrefix}-rate-${vendor.id}`}
+                type="number"
+                min={0}
+                max={100}
+                step="0.1"
+                inputMode="decimal"
+                value={rateInput}
+                onChange={(e) => onChange(e.target.value)}
+                disabled={busy}
+                className="w-24 !py-1.5 !px-2.5 text-sm"
+                required
+            />
+            <span className="text-xs font-bold text-[var(--text-secondary)]">%</span>
+            <button
+                type="submit"
+                disabled={busy}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--on-primary)] text-[11px] font-bold disabled:opacity-50"
+            >
+                {saving ? <Loader2 size={12} className="animate-spin" /> : <CheckCircle2 size={12} />}
+                حفظ
+            </button>
+            <button
+                type="button"
+                onClick={onCancel}
+                disabled={saving}
+                className="px-3 py-1.5 rounded-lg border border-[var(--border)] text-[11px] font-bold text-[var(--text-secondary)] disabled:opacity-50"
+            >
+                إلغاء
+            </button>
+        </form>
+    )
+}
+
 export default function VendorsManagementPage() {
-    const router = useRouter()
     const [filter, setFilter] = useState<VendorFilterKey>('all')
     const [search, setSearch] = useState('')
     const [data, setData] = useState<VendorsResponse | null>(null)
+    const [counts, setCounts] = useState<VendorsResponse['counts']>(EMPTY_COUNTS)
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState<string | null>(null)
-    const [actionError, setActionError] = useState<string | null>(null)
-    const [busyId, setBusyId] = useState<string | null>(null)
     const [reloadKey, setReloadKey] = useState(0)
+    const [busyId, setBusyId] = useState<string | null>(null)
+    const [busyAction, setBusyAction] = useState<'status' | 'rate' | null>(null)
+    const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null)
     const [selectedVendor, setSelectedVendor] = useState<Restaurant | null>(null)
-    const [editingVendor, setEditingVendor] = useState<Restaurant | null>(null)
+    const [editingId, setEditingId] = useState<string | null>(null)
     const [rateInput, setRateInput] = useState('')
-    const [modalError, setModalError] = useState<string | null>(null)
-    const [saving, setSaving] = useState(false)
 
-    // Pick up ?status=... (e.g. from the dashboard notification bell).
+    // Pick up ?status=... (e.g. from the dashboard bell).
     useEffect(() => {
         const raw = new URLSearchParams(window.location.search).get('status')
         if (raw === 'all' || raw === 'active' || raw === 'pending' || raw === 'suspended') {
@@ -73,9 +232,13 @@ export default function VendorsManagementPage() {
             setError(null)
             try {
                 const res = await fetchAdminVendors(filter)
-                if (!cancelled) setData(res)
+                if (cancelled) return
+                setData(res)
+                setCounts(res.counts)
             } catch (err) {
-                if (!cancelled) setError(err instanceof Error ? err.message : 'تعذر تحميل قائمة المطاعم')
+                if (!cancelled) {
+                    setError(err instanceof Error ? err.message : 'تعذر تحميل قائمة المطاعم')
+                }
             } finally {
                 if (!cancelled) setLoading(false)
             }
@@ -86,124 +249,189 @@ export default function VendorsManagementPage() {
         }
     }, [filter, reloadKey])
 
-    const applyUpdate = useCallback(
-        async (vendorId: string, payload: VendorUpdatePayload) => {
-            setBusyId(vendorId)
-            setActionError(null)
-            try {
-                await updateAdminVendor(vendorId, payload)
-                setReloadKey((k) => k + 1)
-            } catch (err) {
-                setActionError(err instanceof Error ? err.message : 'تعذر تحديث المطعم')
-            } finally {
-                setBusyId(null)
-            }
-        },
-        []
-    )
+    useEffect(() => {
+        if (!selectedVendor) return
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') setSelectedVendor(null)
+        }
+        window.addEventListener('keydown', onKeyDown)
+        return () => window.removeEventListener('keydown', onKeyDown)
+    }, [selectedVendor])
 
-    const openEdit = (vendor: Restaurant) => {
-        setEditingVendor(vendor)
-        setRateInput(String(vendor.commission_rate))
-        setModalError(null)
+    const changeFilter = (next: VendorFilterKey) => {
+        if (next === filter) return
+        setFilter(next)
+        setEditingId(null)
+        setRateInput('')
+        setRowError(null)
     }
 
-    const submitRate = async (e: FormEvent) => {
-        e.preventDefault()
-        if (!editingVendor) return
-        const rate = Number(rateInput)
-        if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
-            setModalError('أدخل نسبة عمولة صحيحة بين 0 و 100')
-            return
-        }
-        setSaving(true)
-        setModalError(null)
+    const startEdit = (vendor: Restaurant) => {
+        setEditingId(vendor.id)
+        setRateInput(String(vendor.commission_rate))
+        setRowError(null)
+    }
+
+    const cancelEdit = () => {
+        if (busyAction === 'rate') return
+        setEditingId(null)
+        setRateInput('')
+        setRowError(null)
+    }
+
+    const applyStatus = async (vendor: Restaurant, nextStatus: 'active' | 'suspended') => {
+        setBusyId(vendor.id)
+        setBusyAction('status')
+        setRowError(null)
         try {
-            await updateAdminVendor(editingVendor.id, { commission_rate: rate })
-            setEditingVendor(null)
+            await updateAdminVendor(vendor.id, { status: nextStatus })
             setReloadKey((k) => k + 1)
         } catch (err) {
-            setModalError(err instanceof Error ? err.message : 'تعذر تحديث نسبة العمولة')
+            setRowError({
+                id: vendor.id,
+                message: err instanceof Error ? err.message : 'تعذر تحديث حالة المطعم',
+            })
         } finally {
-            setSaving(false)
+            setBusyId(null)
+            setBusyAction(null)
         }
     }
 
-    const counts = data?.counts ?? { all: 0, active: 0, pending: 0, suspended: 0 }
+    const submitRate = async (vendor: Restaurant, event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault()
+        const rate = Number(rateInput)
+        if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
+            setRowError({ id: vendor.id, message: 'أدخل نسبة عمولة صحيحة بين 0 و 100' })
+            return
+        }
+        setBusyId(vendor.id)
+        setBusyAction('rate')
+        setRowError(null)
+        try {
+            await updateAdminVendor(vendor.id, { commission_rate: rate })
+            setEditingId(null)
+            setRateInput('')
+            setReloadKey((k) => k + 1)
+        } catch (err) {
+            setRowError({
+                id: vendor.id,
+                message: err instanceof Error ? err.message : 'تعذر تحديث نسبة العمولة',
+            })
+        } finally {
+            setBusyId(null)
+            setBusyAction(null)
+        }
+    }
+
+    const activeData = data && data.status === filter ? data : null
     const query = search.trim().toLowerCase()
-    const visibleVendors = (data?.vendors ?? []).filter((vendor) => {
+    const visibleVendors = (activeData?.vendors ?? []).filter((vendor) => {
         if (!query) return true
         return [vendor.name, vendor.name_ar, vendor.username, vendor.phone, vendor.wilaya]
             .filter(Boolean)
             .some((field) => (field as string).toLowerCase().includes(query))
     })
 
+    const emptyMessage = query
+        ? 'لا توجد مطاعم مطابقة للبحث'
+        : counts.all === 0
+            ? 'لا توجد مطاعم مسجلة بعد'
+            : 'لا توجد مطاعم في هذا الفلتر'
+
+    const renderRowError = (vendorId: string) => {
+        if (rowError?.id !== vendorId) return null
+        return (
+            <p
+                role="alert"
+                className="flex items-start gap-2 rounded-xl border border-[var(--error)]/30 bg-[var(--error)]/10 px-3 py-2 text-xs font-semibold text-[var(--error-text)]"
+            >
+                <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+                <span className="min-w-0 break-words">{rowError.message}</span>
+            </p>
+        )
+    }
+
     return (
-        <div className="space-y-6">
+        <div className="space-y-6 min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-4">
-                <div>
+                <div className="min-w-0">
                     <h1 className="text-2xl md:text-3xl font-bold font-drama">إدارة المطاعم</h1>
-                    <p className="text-xs font-bold text-[var(--text-muted)] mt-1">
-                        {data ? `${data.total} مطعم حسب الفلتر المحدد` : 'تحميل...'}
+                    <p className="text-xs font-bold text-[var(--text-secondary)] mt-1">
+                        {activeData
+                            ? query
+                                ? `عرض ${visibleVendors.length.toLocaleString('ar-DZ')} من ${activeData.total.toLocaleString('ar-DZ')} مطعم`
+                                : `عرض ${activeData.total.toLocaleString('ar-DZ')} من أصل ${counts.all.toLocaleString('ar-DZ')} مطعم`
+                            : 'جارٍ تحميل المطاعم...'}
                     </p>
                 </div>
-                <button
-                    type="button"
-                    onClick={() => router.push('/admin/commissions')}
-                    className="text-xs font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline underline-offset-4"
+                <Link
+                    href="/admin/commissions"
+                    className="btn-secondary px-4 py-2 text-xs font-bold"
                 >
                     الانتقال إلى العمولات
-                </button>
+                </Link>
             </div>
 
             <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-2" role="group" aria-label="تصفية المطاعم حسب الحالة">
                     {FILTERS.map((f) => (
                         <button
                             key={f.key}
                             type="button"
-                            onClick={() => setFilter(f.key)}
+                            aria-pressed={filter === f.key}
+                            onClick={() => changeFilter(f.key)}
                             className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors ${
                                 filter === f.key
-                                    ? 'bg-[var(--primary)] text-white'
+                                    ? 'bg-[var(--primary)] text-[var(--on-primary)]'
                                     : 'bg-[var(--surface)] border border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                             }`}
                         >
-                            {f.label} ({counts[f.key]})
+                            {f.label} ({counts[f.key].toLocaleString('ar-DZ')})
                         </button>
                     ))}
                 </div>
-                <div className="relative flex-1 lg:max-w-xs mr-auto">
-                    <Search size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
+                <div className="relative w-full lg:max-w-xs lg:ms-auto">
+                    <Search
+                        size={15}
+                        className="absolute start-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none"
+                    />
                     <input
                         type="search"
                         value={search}
                         onChange={(e) => setSearch(e.target.value)}
                         placeholder="بحث بالاسم، المستخدم، الهاتف..."
-                        className="w-full !py-2.5 pr-9 text-sm"
+                        className="w-full !py-2.5 ps-9 text-sm"
                         aria-label="بحث في المطاعم"
                     />
                 </div>
             </div>
 
-            {actionError && (
-                <div className="flex items-center gap-3 rounded-2xl border border-[var(--error)]/30 bg-[var(--error)]/10 px-4 py-3 text-sm font-semibold text-[var(--error)]">
-                    <AlertTriangle size={16} />
-                    {actionError}
-                    <button type="button" onClick={() => setActionError(null)} className="mr-auto text-xs underline">
-                        إغلاق
+            {error && activeData && (
+                <div
+                    role="alert"
+                    className="flex flex-wrap items-center gap-3 rounded-2xl border border-[var(--error)]/30 bg-[var(--error)]/10 px-4 py-3 text-sm font-semibold text-[var(--error-text)]"
+                >
+                    <AlertTriangle size={16} className="shrink-0" />
+                    <span className="min-w-0 break-words">{error}</span>
+                    <button
+                        type="button"
+                        onClick={() => setReloadKey((k) => k + 1)}
+                        className="ms-auto inline-flex items-center gap-1.5 text-xs font-bold underline underline-offset-4"
+                    >
+                        <RefreshCw size={13} />
+                        إعادة المحاولة
                     </button>
                 </div>
             )}
 
-            {error && (
-                <div className="card p-8 flex flex-col items-center gap-4 text-center">
-                    <AlertTriangle className="w-8 h-8 text-[var(--error)]" />
-                    <p className="font-bold">{error}</p>
+            {error && !activeData && (
+                <div role="alert" className="card p-8 flex flex-col items-center gap-4 text-center">
+                    <AlertTriangle className="w-8 h-8 text-[var(--error-text)]" />
+                    <p className="font-bold text-[var(--text-primary)]">{error}</p>
                     <button
                         type="button"
                         onClick={() => setReloadKey((k) => k + 1)}
-                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--primary)] text-white font-bold text-sm"
+                        className="btn-primary px-5 py-2.5 text-xs font-bold"
                     >
                         <RefreshCw size={15} />
                         إعادة المحاولة
@@ -211,287 +439,386 @@ export default function VendorsManagementPage() {
                 </div>
             )}
 
-            {loading && !data && (
-                <div className="flex flex-col items-center justify-center gap-3 py-20 text-[var(--text-secondary)]">
+            {loading && !activeData && !error && (
+                <div
+                    role="status"
+                    className="flex flex-col items-center justify-center gap-3 py-20 text-[var(--text-secondary)]"
+                >
                     <Loader2 className="w-7 h-7 animate-spin text-[var(--primary)]" />
                     <p className="text-sm font-semibold">جارٍ تحميل المطاعم...</p>
                 </div>
             )}
 
-            {data && (
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-                    {visibleVendors.length === 0 && (
-                        <div className="card p-10 col-span-full text-center text-sm text-[var(--text-muted)]">
-                            لا توجد مطاعم مطابقة
+            {activeData && (
+                <div aria-busy={loading} className="space-y-5">
+                    {/* Desktop table */}
+                    <div className="hidden lg:block card overflow-hidden">
+                        <div className="overflow-x-auto">
+                            <table className="w-full min-w-[920px]">
+                                <thead className="bg-[var(--background)]">
+                                    <tr className="text-[var(--text-secondary)] text-[10px] font-bold tracking-widest border-b border-[var(--border)]">
+                                        <th className="text-start px-5 py-3.5 whitespace-nowrap">المطعم</th>
+                                        <th className="text-start px-5 py-3.5 whitespace-nowrap">الحالة والتشغيل</th>
+                                        <th className="text-start px-5 py-3.5 whitespace-nowrap">الباقة</th>
+                                        <th className="text-start px-5 py-3.5 whitespace-nowrap">نسبة العمولة</th>
+                                        <th className="text-start px-5 py-3.5 whitespace-nowrap">التواصل والولاية</th>
+                                        <th className="text-start px-5 py-3.5 whitespace-nowrap">إجراءات</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-[var(--border-light)]">
+                                    {visibleVendors.length === 0 && (
+                                        <tr>
+                                            <td
+                                                colSpan={6}
+                                                className="px-5 py-10 text-center text-sm text-[var(--text-secondary)]"
+                                            >
+                                                {emptyMessage}
+                                            </td>
+                                        </tr>
+                                    )}
+                                    {visibleVendors.map((vendor) => {
+                                        const status = vendorStatus(vendor)
+                                        const busy = busyId === vendor.id
+                                        const editing = editingId === vendor.id
+                                        const saving = busy && busyAction === 'rate'
+                                        const displayName = vendor.name_ar || vendor.name
+                                        const secondaryName =
+                                            vendor.name_ar && vendor.name_ar !== vendor.name
+                                                ? vendor.name
+                                                : null
+
+                                        return (
+                                            <Fragment key={vendor.id}>
+                                                <tr className="text-sm hover:bg-[var(--background)]/60">
+                                                    <td className="px-5 py-4">
+                                                        <p className="font-bold break-words">{displayName}</p>
+                                                        {secondaryName && (
+                                                            <p className="text-[11px] text-[var(--text-secondary)] break-words">
+                                                                {secondaryName}
+                                                            </p>
+                                                        )}
+                                                        <p className="text-[11px] text-[var(--text-muted)] mt-0.5 break-all">
+                                                            <bdi dir="ltr">@{vendor.username}</bdi>
+                                                        </p>
+                                                    </td>
+                                                    <td className="px-5 py-4">
+                                                        <div className="flex flex-wrap items-center gap-1.5">
+                                                            <span
+                                                                className={`px-2.5 py-1 rounded-md text-[10px] font-bold border ${VENDOR_STATUS_META[status].badgeClass}`}
+                                                            >
+                                                                {VENDOR_STATUS_META[status].label}
+                                                            </span>
+                                                            <OpenBadge isOpen={Boolean(vendor.is_open)} />
+                                                        </div>
+                                                    </td>
+                                                    <td className="px-5 py-4">
+                                                        <TierBadge tier={vendor.subscription_tier} />
+                                                    </td>
+                                                    <td className="px-5 py-4">
+                                                        <CommissionEditor
+                                                            vendor={vendor}
+                                                            idPrefix="desktop"
+                                                            editing={editing}
+                                                            rateInput={rateInput}
+                                                            busy={busy}
+                                                            saving={saving}
+                                                            onStart={() => startEdit(vendor)}
+                                                            onCancel={cancelEdit}
+                                                            onChange={setRateInput}
+                                                            onSubmit={(event) => void submitRate(vendor, event)}
+                                                        />
+                                                    </td>
+                                                    <td className="px-5 py-4 text-[var(--text-secondary)]">
+                                                        <p className="text-xs break-all">
+                                                            <bdi dir="ltr">{vendor.phone || '—'}</bdi>
+                                                        </p>
+                                                        <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                                                            {vendor.wilaya || '—'}
+                                                        </p>
+                                                    </td>
+                                                    <td className="px-5 py-4">
+                                                        <div className="flex flex-wrap items-center gap-2">
+                                                            <StatusActionButton
+                                                                status={status}
+                                                                busy={busy}
+                                                                onAction={(next) => void applyStatus(vendor, next)}
+                                                            />
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setSelectedVendor(vendor)}
+                                                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border)] text-xs font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                                                                aria-label={`عرض تفاصيل ${vendor.name}`}
+                                                            >
+                                                                <Eye size={14} />
+                                                                تفاصيل
+                                                            </button>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                                {rowError?.id === vendor.id && (
+                                                    <tr>
+                                                        <td colSpan={6} className="px-5 pb-4 pt-0">
+                                                            {renderRowError(vendor.id)}
+                                                        </td>
+                                                    </tr>
+                                                )}
+                                            </Fragment>
+                                        )
+                                    })}
+                                </tbody>
+                            </table>
                         </div>
-                    )}
-                    {visibleVendors.map((vendor) => {
-                        const status = vendorStatus(vendor)
-                        const busy = busyId === vendor.id
-                        return (
-                            <div key={vendor.id} className="card p-5 flex flex-col gap-4">
-                                <div className="flex items-start justify-between gap-3">
-                                    <div>
-                                        <h3 className="font-bold text-lg flex items-center gap-2">
-                                            {vendor.name}
-                                            {vendor.subscription_tier === 'pro' && (
-                                                <span className="px-2 py-0.5 bg-purple-500/10 border border-purple-500/20 text-purple-500 rounded text-[10px] font-bold">PRO</span>
-                                            )}
-                                        </h3>
-                                        <p className="text-xs text-[var(--text-secondary)] mt-0.5" dir="ltr">
-                                            @{vendor.username}
-                                            {vendor.wilaya ? ` • ${vendor.wilaya}` : ''}
-                                        </p>
-                                    </div>
-                                    <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${VENDOR_STATUS_META[status].badgeClass}`}>
-                                        {VENDOR_STATUS_META[status].label}
-                                    </span>
-                                </div>
+                    </div>
 
-                                <div className="grid grid-cols-3 gap-3 py-3 border-y border-[var(--border-light)] text-center">
-                                    <div>
-                                        <p className="text-base font-bold" dir="ltr">{vendor.commission_rate}%</p>
-                                        <p className="text-[10px] text-[var(--text-muted)]">العمولة</p>
-                                    </div>
-                                    <div>
-                                        <p className="text-base font-bold" dir="ltr">
-                                            {typeof vendor.rating === 'number' ? vendor.rating.toFixed(1) : '—'}
-                                        </p>
-                                        <p className="text-[10px] text-[var(--text-muted)]">التقييم</p>
-                                    </div>
-                                    <div>
-                                        <p className="text-base font-bold" dir="ltr">
-                                            {vendor.review_count ?? 0}
-                                        </p>
-                                        <p className="text-[10px] text-[var(--text-muted)]">مراجعة</p>
-                                    </div>
-                                </div>
-
-                                <div className="flex flex-wrap items-center gap-2">
-                                    {status === 'pending' && (
-                                        <button
-                                            type="button"
-                                            disabled={busy}
-                                            onClick={() => void applyUpdate(vendor.id, { status: 'active' })}
-                                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--success)] text-white text-xs font-bold disabled:opacity-50"
-                                        >
-                                            <CheckCircle2 size={14} />
-                                            اعتماد
-                                        </button>
-                                    )}
-                                    {status === 'suspended' && (
-                                        <button
-                                            type="button"
-                                            disabled={busy}
-                                            onClick={() => void applyUpdate(vendor.id, { is_active: true })}
-                                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--success)] text-white text-xs font-bold disabled:opacity-50"
-                                        >
-                                            <Play size={14} />
-                                            تفعيل
-                                        </button>
-                                    )}
-                                    {status === 'active' && (
-                                        <button
-                                            type="button"
-                                            disabled={busy}
-                                            onClick={() => void applyUpdate(vendor.id, { is_active: false })}
-                                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--error)]/10 border border-[var(--error)]/20 text-[var(--error)] text-xs font-bold disabled:opacity-50"
-                                        >
-                                            <PauseCircle size={14} />
-                                            تعليق
-                                        </button>
-                                    )}
-                                    <button
-                                        type="button"
-                                        onClick={() => openEdit(vendor)}
-                                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border)] text-xs font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                                    >
-                                        <Pencil size={14} />
-                                        تعديل العمولة
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => setSelectedVendor(vendor)}
-                                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border)] text-xs font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                                        aria-label={`عرض تفاصيل ${vendor.name}`}
-                                    >
-                                        <Eye size={14} />
-                                        عرض
-                                    </button>
-                                    {busy && <Loader2 size={14} className="animate-spin text-[var(--text-muted)]" />}
-                                </div>
+                    {/* Mobile / tablet cards */}
+                    <div className="lg:hidden">
+                        {visibleVendors.length === 0 ? (
+                            <div className="card p-8 text-center text-sm text-[var(--text-secondary)]">
+                                {emptyMessage}
                             </div>
-                        )
-                    })}
+                        ) : (
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+                                {visibleVendors.map((vendor) => {
+                                    const status = vendorStatus(vendor)
+                                    const busy = busyId === vendor.id
+                                    const editing = editingId === vendor.id
+                                    const saving = busy && busyAction === 'rate'
+                                    const displayName = vendor.name_ar || vendor.name
+                                    const secondaryName =
+                                        vendor.name_ar && vendor.name_ar !== vendor.name
+                                            ? vendor.name
+                                            : null
+                                    const isPro = vendor.subscription_tier === 'pro'
+
+                                    return (
+                                        <div
+                                            key={vendor.id}
+                                            className="card p-4 sm:p-5 flex flex-col gap-4 min-w-0"
+                                        >
+                                            <div className="flex items-start justify-between gap-3">
+                                                <div className="min-w-0">
+                                                    <h3 className="font-bold text-base break-words flex flex-wrap items-center gap-2">
+                                                        <span>{displayName}</span>
+                                                        <TierBadge tier={vendor.subscription_tier} />
+                                                    </h3>
+                                                    {secondaryName && (
+                                                        <p className="text-[11px] text-[var(--text-secondary)] break-words mt-0.5">
+                                                            {secondaryName}
+                                                        </p>
+                                                    )}
+                                                    <p className="text-xs text-[var(--text-secondary)] mt-1 break-all">
+                                                        <bdi dir="ltr">@{vendor.username}</bdi>
+                                                    </p>
+                                                    <p className="text-xs text-[var(--text-secondary)] mt-1 break-all">
+                                                        <bdi dir="ltr">{vendor.phone || '—'}</bdi>
+                                                        {vendor.wilaya ? ` • ${vendor.wilaya}` : ''}
+                                                    </p>
+                                                </div>
+                                                <div className="flex flex-col items-end gap-1 shrink-0">
+                                                    <span
+                                                        className={`px-2.5 py-1 rounded-md text-[10px] font-bold border ${VENDOR_STATUS_META[status].badgeClass}`}
+                                                    >
+                                                        {VENDOR_STATUS_META[status].label}
+                                                    </span>
+                                                    <OpenBadge isOpen={Boolean(vendor.is_open)} />
+                                                </div>
+                                            </div>
+
+                                            <div className="grid grid-cols-2 gap-3 py-3 border-y border-[var(--border-light)] text-center">
+                                                <div>
+                                                    <p className="text-base font-bold" dir="ltr">
+                                                        {typeof vendor.rating === 'number'
+                                                            ? vendor.rating.toFixed(1)
+                                                            : '—'}
+                                                    </p>
+                                                    <p className="text-[10px] text-[var(--text-muted)]">التقييم</p>
+                                                </div>
+                                                <div>
+                                                    <p className="text-base font-bold" dir="ltr">
+                                                        {(vendor.review_count ?? 0).toLocaleString('ar-DZ')}
+                                                    </p>
+                                                    <p className="text-[10px] text-[var(--text-muted)]">مراجعة</p>
+                                                </div>
+                                            </div>
+
+                                            <div>
+                                                <p className="text-[11px] font-bold text-[var(--text-secondary)] mb-1.5">
+                                                    نسبة العمولة
+                                                </p>
+                                                <CommissionEditor
+                                                    vendor={vendor}
+                                                    idPrefix="mobile"
+                                                    editing={editing}
+                                                    rateInput={rateInput}
+                                                    busy={busy}
+                                                    saving={saving}
+                                                    onStart={() => startEdit(vendor)}
+                                                    onCancel={cancelEdit}
+                                                    onChange={setRateInput}
+                                                    onSubmit={(event) => void submitRate(vendor, event)}
+                                                />
+                                                {isPro && (
+                                                    <p className="text-[11px] text-[var(--text-muted)] mt-1.5">
+                                                        باقة PRO (العمولة الافتراضية 0%)؛ أي قيمة هنا تُعد تجاوزاً صريحاً.
+                                                    </p>
+                                                )}
+                                            </div>
+
+                                            {renderRowError(vendor.id)}
+
+                                            <div className="flex flex-wrap items-center gap-2 mt-auto">
+                                                <StatusActionButton
+                                                    status={status}
+                                                    busy={busy}
+                                                    onAction={(next) => void applyStatus(vendor, next)}
+                                                />
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setSelectedVendor(vendor)}
+                                                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border)] text-xs font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                                                    aria-label={`عرض تفاصيل ${vendor.name}`}
+                                                >
+                                                    <Eye size={14} />
+                                                    تفاصيل
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )
+                                })}
+                            </div>
+                        )}
+                    </div>
                 </div>
             )}
 
-            {/* Vendor details modal (selectedVendor) */}
+            {/* Vendor details modal */}
             {selectedVendor && (
                 <div
                     className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
                     onClick={() => setSelectedVendor(null)}
                 >
                     <div
-                        className="card w-full max-w-lg max-h-[90vh] overflow-y-auto p-6"
+                        className="card w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 sm:p-6"
                         onClick={(e) => e.stopPropagation()}
                         role="dialog"
                         aria-modal="true"
-                        aria-label="تفاصيل المطعم"
+                        aria-label={`تفاصيل ${selectedVendor.name}`}
                     >
-                        <div className="flex items-start justify-between mb-5">
-                            <div>
-                                <h2 className="text-xl font-bold font-drama">{selectedVendor.name}</h2>
-                                {selectedVendor.name_ar && (
-                                    <p className="text-xs text-[var(--text-secondary)]">{selectedVendor.name_ar}</p>
+                        <div className="flex items-start justify-between gap-3 mb-5">
+                            <div className="min-w-0">
+                                <h2 className="text-xl font-bold font-drama break-words">
+                                    {selectedVendor.name_ar || selectedVendor.name}
+                                </h2>
+                                {selectedVendor.name_ar && selectedVendor.name_ar !== selectedVendor.name && (
+                                    <p className="text-xs text-[var(--text-secondary)] break-words">
+                                        {selectedVendor.name}
+                                    </p>
                                 )}
                             </div>
                             <button
                                 type="button"
                                 onClick={() => setSelectedVendor(null)}
-                                className="p-2 rounded-xl border border-[var(--border)] text-[var(--text-secondary)]"
+                                className="p-2 rounded-xl border border-[var(--border)] text-[var(--text-secondary)] shrink-0"
                                 aria-label="إغلاق"
                             >
                                 <X size={16} />
                             </button>
                         </div>
-                        <dl className="grid grid-cols-2 gap-4 text-sm">
+                        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
                             <div>
                                 <dt className="text-[10px] font-bold text-[var(--text-muted)]">المستخدم</dt>
-                                <dd dir="ltr" className="font-bold mt-1">@{selectedVendor.username}</dd>
+                                <dd className="font-bold mt-1 break-all">
+                                    <bdi dir="ltr">@{selectedVendor.username}</bdi>
+                                </dd>
                             </div>
                             <div>
                                 <dt className="text-[10px] font-bold text-[var(--text-muted)]">الحالة</dt>
-                                <dd className="font-bold mt-1">{VENDOR_STATUS_META[vendorStatus(selectedVendor)].label}</dd>
+                                <dd className="font-bold mt-1">
+                                    {VENDOR_STATUS_META[vendorStatus(selectedVendor)].label}
+                                </dd>
+                            </div>
+                            <div>
+                                <dt className="text-[10px] font-bold text-[var(--text-muted)]">التشغيل</dt>
+                                <dd className="mt-1">
+                                    <OpenBadge isOpen={Boolean(selectedVendor.is_open)} />
+                                </dd>
                             </div>
                             <div>
                                 <dt className="text-[10px] font-bold text-[var(--text-muted)]">الباقة</dt>
-                                <dd className="font-bold mt-1">{selectedVendor.subscription_tier === 'pro' ? 'Pro' : 'مجاني'}</dd>
+                                <dd className="mt-1">
+                                    <TierBadge tier={selectedVendor.subscription_tier} />
+                                </dd>
                             </div>
                             <div>
                                 <dt className="text-[10px] font-bold text-[var(--text-muted)]">نسبة العمولة</dt>
-                                <dd dir="ltr" className="font-bold mt-1">{selectedVendor.commission_rate}%</dd>
+                                <dd className="font-bold mt-1">
+                                    <bdi dir="ltr">{selectedVendor.commission_rate}%</bdi>
+                                </dd>
                             </div>
                             <div>
                                 <dt className="text-[10px] font-bold text-[var(--text-muted)]">الهاتف</dt>
-                                <dd dir="ltr" className="font-bold mt-1">{selectedVendor.phone || '—'}</dd>
+                                <dd className="font-bold mt-1 break-all">
+                                    <bdi dir="ltr">{selectedVendor.phone || '—'}</bdi>
+                                </dd>
                             </div>
                             <div>
                                 <dt className="text-[10px] font-bold text-[var(--text-muted)]">الولاية</dt>
                                 <dd className="font-bold mt-1">{selectedVendor.wilaya || '—'}</dd>
                             </div>
-                            <div className="col-span-2">
+                            <div className="sm:col-span-2">
                                 <dt className="text-[10px] font-bold text-[var(--text-muted)]">العنوان</dt>
-                                <dd className="font-bold mt-1">{selectedVendor.address || '—'}</dd>
+                                <dd className="font-bold mt-1 break-words">{selectedVendor.address || '—'}</dd>
                             </div>
                             <div>
                                 <dt className="text-[10px] font-bold text-[var(--text-muted)]">التوصيل</dt>
-                                <dd className="font-bold mt-1">
+                                <dd className="font-bold mt-1 break-words">
                                     {selectedVendor.delivery_enabled ? 'مفعّل' : 'معطّل'}
-                                    {selectedVendor.delivery_enabled ? ` (${formatDa(selectedVendor.delivery_price_da)}، ${selectedVendor.delivery_radius_km} كم)` : ''}
+                                    {selectedVendor.delivery_enabled
+                                        ? ` (${formatDa(selectedVendor.delivery_price_da)}، ${selectedVendor.delivery_radius_km} كم)`
+                                        : ''}
                                 </dd>
                             </div>
                             <div>
                                 <dt className="text-[10px] font-bold text-[var(--text-muted)]">وضع الذعر</dt>
-                                <dd className="font-bold mt-1">{selectedVendor.panic_mode ? 'نشط' : 'غير نشط'}</dd>
+                                <dd className="font-bold mt-1">
+                                    {selectedVendor.panic_mode ? 'نشط' : 'غير نشط'}
+                                </dd>
                             </div>
                             <div>
                                 <dt className="text-[10px] font-bold text-[var(--text-muted)]">تاريخ التسجيل</dt>
-                                <dd dir="ltr" className="font-bold mt-1">{formatDate(selectedVendor.created_at)}</dd>
+                                <dd className="font-bold mt-1">
+                                    <bdi dir="ltr">{formatDate(selectedVendor.created_at)}</bdi>
+                                </dd>
                             </div>
                             <div>
                                 <dt className="text-[10px] font-bold text-[var(--text-muted)]">آخر تحديث</dt>
-                                <dd dir="ltr" className="font-bold mt-1">{formatDate(selectedVendor.updated_at)}</dd>
+                                <dd className="font-bold mt-1">
+                                    <bdi dir="ltr">{formatDate(selectedVendor.updated_at)}</bdi>
+                                </dd>
                             </div>
                         </dl>
-                        <div className="mt-6 flex justify-end gap-2">
+                        <div className="mt-6 flex flex-wrap justify-end gap-2">
                             <button
                                 type="button"
                                 onClick={() => {
+                                    const vendor = selectedVendor
                                     setSelectedVendor(null)
-                                    openEdit(selectedVendor)
+                                    startEdit(vendor)
                                 }}
-                                className="px-4 py-2 rounded-xl border border-[var(--border)] text-xs font-bold text-[var(--text-secondary)]"
+                                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[var(--border)] text-xs font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                             >
+                                <Pencil size={13} />
                                 تعديل العمولة
                             </button>
                             <button
                                 type="button"
                                 onClick={() => setSelectedVendor(null)}
-                                className="px-4 py-2 rounded-xl bg-[var(--text-primary)] text-[var(--background)] text-xs font-bold"
+                                className="btn-primary px-5 py-2 text-xs font-bold"
                             >
                                 إغلاق
                             </button>
                         </div>
                     </div>
-                </div>
-            )}
-
-            {/* Edit commission-rate modal */}
-            {editingVendor && (
-                <div
-                    className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
-                    onClick={() => setEditingVendor(null)}
-                >
-                    <form
-                        onSubmit={(e) => void submitRate(e)}
-                        className="card w-full max-w-md p-6"
-                        onClick={(e) => e.stopPropagation()}
-                        role="dialog"
-                        aria-modal="true"
-                        aria-label="تعديل نسبة العمولة"
-                    >
-                        <div className="flex items-start justify-between mb-4">
-                            <h2 className="text-lg font-bold font-drama">تعديل نسبة العمولة — {editingVendor.name}</h2>
-                            <button
-                                type="button"
-                                onClick={() => setEditingVendor(null)}
-                                className="p-2 rounded-xl border border-[var(--border)] text-[var(--text-secondary)]"
-                                aria-label="إغلاق"
-                            >
-                                <X size={16} />
-                            </button>
-                        </div>
-                        <label className="block text-xs font-bold text-[var(--text-secondary)] mb-2" htmlFor="commission-rate">
-                            نسبة العمولة (%)
-                        </label>
-                        <input
-                            id="commission-rate"
-                            type="number"
-                            min={0}
-                            max={100}
-                            step="0.1"
-                            value={rateInput}
-                            onChange={(e) => setRateInput(e.target.value)}
-                            className="w-full !py-2.5 text-sm"
-                            required
-                        />
-                        {editingVendor.subscription_tier === 'pro' && (
-                            <p className="text-[11px] text-[var(--text-muted)] mt-2">
-                                هذا المطعم على باقة Pro (العمولة الافتراضية 0%)؛ أي قيمة تُدخلها هنا تُعد تجاوزاً صريحاً.
-                            </p>
-                        )}
-                        {modalError && (
-                            <p className="text-xs font-semibold text-[var(--error)] mt-3">{modalError}</p>
-                        )}
-                        <div className="mt-5 flex justify-end gap-2">
-                            <button
-                                type="button"
-                                onClick={() => setEditingVendor(null)}
-                                className="px-4 py-2 rounded-xl border border-[var(--border)] text-xs font-bold text-[var(--text-secondary)]"
-                            >
-                                إلغاء
-                            </button>
-                            <button
-                                type="submit"
-                                disabled={saving}
-                                className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-[var(--primary)] text-white text-xs font-bold disabled:opacity-50"
-                            >
-                                {saving && <Loader2 size={13} className="animate-spin" />}
-                                حفظ
-                            </button>
-                        </div>
-                    </form>
                 </div>
             )}
         </div>

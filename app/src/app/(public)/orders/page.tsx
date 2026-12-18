@@ -27,6 +27,7 @@ import {
     cancelOrderApi,
     fetchMyOrders,
     fetchRestaurantDetail,
+    setStoredToken,
     subscribeOrderEvents,
 } from '@/lib/api/client'
 import { formatDa, formatRelativeDate as formatDate, ORDER_STATUS_META } from '@/lib/format'
@@ -42,28 +43,59 @@ const ORDER_STATUS_ICONS: Record<OrderStatus, LucideIcon> = {
     cancelled: XCircle,
 }
 
-const TRACKING_STEPS: { status: OrderStatus; label: string }[] = [
-    { status: 'pending', label: 'في الانتظار' },
-    { status: 'accepted', label: 'مقبول' },
-    { status: 'cooking', label: 'تحضير' },
-    { status: 'ready', label: 'جاهز' },
-    { status: 'delivered', label: 'تسليم' },
-]
+const TRACKING_STEPS: OrderStatus[] = ['pending', 'accepted', 'cooking', 'ready', 'delivered']
+
+interface ActionError {
+    orderId: string | null
+    message: string
+}
 
 export default function OrdersPage() {
     const router = useRouter()
     const isAuthenticated = useUserStore((state) => state.isAuthenticated)
-    const addItem = useCartStore((state) => state.addItem)
+    const trackedActiveOrder = useOrderTrackingStore((state) => state.activeOrder)
 
+    const [hydrated, setHydrated] = useState(false)
     const [activeTab, setActiveTab] = useState<'active' | 'history'>('active')
     const [orders, setOrders] = useState<Order[]>([])
     const [isLoading, setIsLoading] = useState(true)
     const [error, setError] = useState<string | null>(null)
-    const [actionError, setActionError] = useState<string | null>(null)
+    const [actionError, setActionError] = useState<ActionError | null>(null)
     const [cancellingId, setCancellingId] = useState<string | null>(null)
+    const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null)
     const [reorderingId, setReorderingId] = useState<string | null>(null)
     const [expandedId, setExpandedId] = useState<string | null>(null)
     const containerRef = useRef<HTMLDivElement>(null)
+    const appliedOrderParamRef = useRef(false)
+
+    useEffect(() => {
+        let active = true
+        const maybeFinish = () => {
+            if (!active) return
+            if (useUserStore.persist.hasHydrated() && useCartStore.persist.hasHydrated()) {
+                setHydrated(true)
+            }
+        }
+
+        maybeFinish()
+        const unsubUser = useUserStore.persist.onFinishHydration(maybeFinish)
+        const unsubCart = useCartStore.persist.onFinishHydration(maybeFinish)
+
+        if (!useUserStore.persist.hasHydrated()) void useUserStore.persist.rehydrate()
+        if (!useCartStore.persist.hasHydrated()) void useCartStore.persist.rehydrate()
+        maybeFinish()
+
+        const fallback = window.setTimeout(() => {
+            if (active) setHydrated(true)
+        }, 300)
+
+        return () => {
+            active = false
+            window.clearTimeout(fallback)
+            unsubUser()
+            unsubCart()
+        }
+    }, [])
 
     const loadOrders = useCallback(async () => {
         if (!isAuthenticated) {
@@ -77,6 +109,8 @@ export default function OrdersPage() {
             setError(null)
         } catch (err) {
             if (err instanceof ApiError && (err.code === 'UNAUTHORIZED' || err.status === 401)) {
+                setStoredToken(null)
+                useUserStore.getState().setUser(null)
                 setError('انتهت صلاحية الجلسة. يرجى تسجيل الدخول مجدداً.')
             } else {
                 setError(err instanceof ApiError ? err.message : 'تعذر تحميل الطلبات')
@@ -87,9 +121,15 @@ export default function OrdersPage() {
     }, [isAuthenticated])
 
     useEffect(() => {
+        if (!hydrated) return
+        if (!isAuthenticated) {
+            setOrders([])
+            setIsLoading(false)
+            return
+        }
         setIsLoading(true)
         void loadOrders()
-    }, [loadOrders])
+    }, [hydrated, isAuthenticated, loadOrders])
 
     const activeOrders = orders.filter(
         (order) => order.status !== 'delivered' && order.status !== 'cancelled'
@@ -132,6 +172,7 @@ export default function OrdersPage() {
     }, [activeOrderIds, isAuthenticated, loadOrders])
 
     useEffect(() => {
+        if (!hydrated || !isAuthenticated || !containerRef.current) return
         const ctx = gsap.context(() => {
             gsap.fromTo('.order-card',
                 { opacity: 0, scale: 0.95, y: 20 },
@@ -139,7 +180,19 @@ export default function OrdersPage() {
             )
         }, containerRef)
         return () => ctx.revert()
-    }, [activeTab, orders.length])
+    }, [activeTab, orders.length, hydrated, isAuthenticated])
+
+    // Expand and focus the order passed from checkout (`/orders?order=<id>`)
+    useEffect(() => {
+        if (appliedOrderParamRef.current || orders.length === 0 || typeof window === 'undefined') return
+        const requestedId = new URLSearchParams(window.location.search).get('order')
+        appliedOrderParamRef.current = true
+        if (!requestedId) return
+        const match = orders.find((order) => order.id === requestedId)
+        if (!match) return
+        setExpandedId(match.id)
+        setActiveTab(match.status === 'delivered' || match.status === 'cancelled' ? 'history' : 'active')
+    }, [orders])
 
     const handleCancel = async (orderId: string) => {
         if (cancellingId) return
@@ -155,8 +208,16 @@ export default function OrdersPage() {
             if (tracking.activeOrder?.order.id === updated.id) {
                 tracking.setActiveOrder(updated)
             }
+            setConfirmCancelId(null)
         } catch (err) {
-            setActionError(err instanceof ApiError ? err.message : 'تعذر إلغاء الطلب')
+            if (err instanceof ApiError && (err.code === 'UNAUTHORIZED' || err.status === 401)) {
+                setStoredToken(null)
+                useUserStore.getState().setUser(null)
+            }
+            setActionError({
+                orderId,
+                message: err instanceof ApiError ? err.message : 'تعذر إلغاء الطلب',
+            })
         } finally {
             setCancellingId(null)
         }
@@ -167,71 +228,100 @@ export default function OrdersPage() {
         setReorderingId(order.id)
         setActionError(null)
         try {
-            let restaurant: Restaurant | null = null
-            let menuById = new Map<string, MenuItem>()
-            try {
-                const detail = await fetchRestaurantDetail(order.restaurant_id)
-                restaurant = detail.restaurant
-                menuById = new Map((detail.menu_items ?? []).map((item) => [item.id, item]))
-            } catch {
-                restaurant = null
+            const detail = await fetchRestaurantDetail(order.restaurant_id)
+            const restaurant: Restaurant = detail.restaurant
+            const menuById = new Map((detail.menu_items ?? []).map((item) => [item.id, item]))
+
+            if (
+                !restaurant.is_active ||
+                !restaurant.is_verified ||
+                restaurant.is_open === false ||
+                restaurant.panic_mode
+            ) {
+                setActionError({
+                    orderId: order.id,
+                    message: 'المطعم غير متاح حالياً ولا يمكن إعادة الطلب منه.',
+                })
+                return
+            }
+
+            const itemsToAdd: { menuItem: MenuItem; quantity: number; notes?: string }[] = []
+            for (const item of order.items) {
+                const menuItem = menuById.get(item.menu_item_id)
+                if (!menuItem) {
+                    setActionError({
+                        orderId: order.id,
+                        message: `الصنف "${item.name_ar || item.name}" لم يعد متوفراً في القائمة.`,
+                    })
+                    return
+                }
+                if (!menuItem.available || menuItem.stock_quantity <= 0) {
+                    setActionError({
+                        orderId: order.id,
+                        message: `الصنف "${menuItem.name_ar || menuItem.name}" غير متاح حالياً.`,
+                    })
+                    return
+                }
+                const quantity = Math.min(item.quantity, menuItem.stock_quantity)
+                if (quantity <= 0) {
+                    setActionError({
+                        orderId: order.id,
+                        message: `الكمية المتوفرة من "${menuItem.name_ar || menuItem.name}" غير كافية.`,
+                    })
+                    return
+                }
+                itemsToAdd.push({ menuItem, quantity, notes: item.notes })
             }
 
             const cart = useCartStore.getState()
-            if (cart.restaurant && cart.restaurant.id !== order.restaurant_id) {
+            const activeCartRestaurantId =
+                cart.items[0]?.menu_item?.restaurant_id ?? cart.restaurant?.id ?? null
+            if (cart.items.length > 0 && activeCartRestaurantId !== order.restaurant_id) {
                 cart.clearCart()
             }
-            if (!cart.restaurant) {
-                cart.setRestaurant(
-                    restaurant ?? {
-                        id: order.restaurant_id,
-                        owner_id: '',
-                        name: order.restaurant_name || 'المطعم',
-                        username: '',
-                        image_url: order.restaurant_image,
-                        is_active: true,
-                        is_verified: true,
-                        delivery_enabled: false,
-                        delivery_radius_km: 5,
-                        delivery_price_da: 0,
-                        panic_mode: false,
-                        commission_rate: 5,
-                        created_at: order.created_at,
-                    }
-                )
-            }
-
-            for (const item of order.items) {
-                const menuItem: MenuItem = menuById.get(item.menu_item_id) ?? {
-                    id: item.menu_item_id,
-                    restaurant_id: order.restaurant_id,
-                    name: item.name,
-                    price_da: item.price_da,
-                    category: '',
-                    available: true,
-                    stock_quantity: 9999,
-                    preparation_time_min: 15,
-                }
-                addItem(menuItem, item.quantity, item.notes)
+            cart.setRestaurant(restaurant)
+            for (const entry of itemsToAdd) {
+                cart.addItem(entry.menuItem, entry.quantity, entry.notes, restaurant)
             }
             router.push('/cart')
         } catch (err) {
-            setActionError(err instanceof ApiError ? err.message : 'تعذر إعادة الطلب')
+            if (err instanceof ApiError && (err.code === 'UNAUTHORIZED' || err.status === 401)) {
+                setStoredToken(null)
+                useUserStore.getState().setUser(null)
+            }
+            setActionError({
+                orderId: order.id,
+                message: err instanceof ApiError ? err.message : 'تعذر إعادة الطلب',
+            })
         } finally {
             setReorderingId(null)
         }
+    }
+
+    if (!hydrated) {
+        return (
+            <div className="min-h-screen bg-[var(--background)] flex flex-col items-center justify-center px-6 text-center pb-28">
+                <Loader2 size={28} className="animate-spin text-[var(--primary)] mb-4" />
+                <p className="text-sm font-bold text-[var(--text-secondary)]">جاري تحميل الطلبات...</p>
+            </div>
+        )
     }
 
     if (!isAuthenticated) {
         return (
             <div className="min-h-screen bg-[var(--background)] flex flex-col items-center justify-center px-6 text-center pb-28">
                 <div className="w-24 h-24 rounded-full bg-[var(--surface)] border border-[var(--border)] flex items-center justify-center mb-6">
-                    <LogIn size={40} className="text-[var(--text-muted)]" strokeWidth={1.5} />
+                    <LogIn size={40} className="text-[var(--text-muted)]" strokeWidth={1.5} aria-hidden="true" />
                 </div>
                 <h1 className="text-3xl font-bold font-drama italic tracking-tight text-[var(--text-primary)] mb-2">سجل الطلبات</h1>
                 <p className="text-sm text-[var(--text-secondary)] mb-8 max-w-xs">
                     يرجى تسجيل الدخول لعرض طلباتك ومتابعتها لحظياً.
                 </p>
+                {error && (
+                    <p role="alert" className="text-xs font-bold text-[var(--error-text)] mb-4 max-w-xs">
+                        {error}
+                    </p>
+                )}
                 <Link
                     href="/login?next=/orders"
                     className="btn-primary text-sm uppercase w-full max-w-xs shadow-[var(--shadow-md)]"
@@ -269,38 +359,66 @@ export default function OrdersPage() {
                         السجل ({historyOrders.length})
                     </button>
                 </div>
+
+                {actionError && (
+                    <div
+                        role="alert"
+                        className="mt-3 card p-3 border border-[var(--error)]/30 bg-[var(--error-soft)] flex items-start justify-between gap-3"
+                    >
+                        <p className="text-xs font-medium text-[var(--text-primary)] break-words">{actionError.message}</p>
+                        <button
+                            onClick={() => setActionError(null)}
+                            aria-label="إغلاق التنبيه"
+                            className="shrink-0"
+                        >
+                            <XCircle size={16} className="text-[var(--error-text)]" aria-hidden="true" />
+                        </button>
+                    </div>
+                )}
             </div>
 
-            {actionError && (
-                <div className="mx-6 mt-4 card p-4 border border-red-500/30 bg-red-500/5 flex items-start justify-between gap-3">
-                    <p className="text-xs font-medium text-[var(--text-secondary)]">{actionError}</p>
-                    <button onClick={() => setActionError(null)} aria-label="إغلاق التنبيه">
-                        <XCircle size={16} className="text-[var(--text-muted)]" />
-                    </button>
-                </div>
-            )}
-
-            {error && (
-                <div className="mx-6 mt-4 card p-4 border border-red-500/30 bg-red-500/5 flex items-center justify-between gap-3">
-                    <p className="text-xs font-medium text-[var(--text-secondary)]">{error}</p>
+            {!isLoading && error && orders.length > 0 && (
+                <div
+                    role="alert"
+                    className="mx-6 mt-4 card p-4 border border-[var(--error)]/30 bg-[var(--error-soft)] flex items-center justify-between gap-3"
+                >
+                    <p className="text-xs font-medium text-[var(--text-primary)]">{error}</p>
                     <button
-                        onClick={() => void loadOrders()}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[var(--surface)] border border-[var(--border)] text-[11px] font-bold text-[var(--primary)]"
+                        onClick={() => { setIsLoading(true); void loadOrders() }}
+                        className="shrink-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[var(--surface)] border border-[var(--border)] text-[11px] font-bold text-[var(--primary)]"
                     >
-                        <RefreshCw size={12} />
+                        <RefreshCw size={12} aria-hidden="true" />
                         إعادة المحاولة
                     </button>
                 </div>
             )}
 
-            {/* Loading State */}
+            {/* Loading / Error / Orders List */}
             {isLoading ? (
                 <div className="px-6 py-20 flex flex-col items-center justify-center">
                     <Loader2 size={28} className="animate-spin text-[var(--primary)] mb-4" />
                     <p className="text-sm font-bold text-[var(--text-secondary)]">جاري تحميل الطلبات...</p>
                 </div>
+            ) : error && orders.length === 0 ? (
+                <div
+                    data-testid="orders-error"
+                    role="alert"
+                    className="mx-6 mt-8 card p-6 border border-[var(--error)]/30 bg-[var(--error-soft)] text-center"
+                >
+                    <div className="w-16 h-16 mx-auto mb-4 rounded-[1.5rem] bg-[var(--surface)] border border-[var(--border)] flex items-center justify-center">
+                        <RefreshCw size={24} className="text-[var(--error-text)]" aria-hidden="true" />
+                    </div>
+                    <p className="text-sm font-bold text-[var(--text-primary)] mb-1">تعذّر تحميل الطلبات</p>
+                    <p className="text-xs font-medium text-[var(--text-secondary)] mb-5">{error}</p>
+                    <button
+                        onClick={() => { setIsLoading(true); void loadOrders() }}
+                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[var(--primary)] text-[var(--on-primary)] text-xs font-bold hover:bg-[var(--primary-dark)] transition-colors"
+                    >
+                        <RefreshCw size={14} aria-hidden="true" />
+                        إعادة المحاولة
+                    </button>
+                </div>
             ) : (
-                /* Orders List */
                 <div className={`px-6 mt-6 ${displayOrders.length > 0 ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6' : ''}`}>
                     {displayOrders.length === 0 ? (
                         <div className="text-center py-20 flex flex-col items-center">
@@ -323,51 +441,63 @@ export default function OrdersPage() {
                             const StatusIcon = ORDER_STATUS_ICONS[order.status] ?? Clock
                             const restaurantName = order.restaurant_name || 'المطعم'
                             const isActive = order.status !== 'delivered' && order.status !== 'cancelled'
-                            const currentStep = TRACKING_STEPS.findIndex((step) => step.status === order.status)
+                            const currentStep = TRACKING_STEPS.findIndex((step) => step === order.status)
                             const isExpanded = expandedId === order.id
                             const canCancel = order.status === 'pending' || order.status === 'accepted'
                             const canReorder = order.status === 'delivered' || order.status === 'cancelled'
+                            const estimatedMinutes =
+                                trackedActiveOrder && trackedActiveOrder.order.id === order.id
+                                    ? trackedActiveOrder.estimatedMinutes
+                                    : 0
+                            const etaLabel = estimatedMinutes > 0 ? `${estimatedMinutes} دقيقة` : 'قيد التقدير'
 
                             return (
                                 <div key={order.id} className="order-card card p-5 border border-[var(--border)] transition-all duration-300 hover:shadow-[var(--shadow-md)] hover:border-[var(--border-light)] relative overflow-hidden group">
                                     {/* Subtle background glow based on status */}
                                     {order.status === 'cooking' && (
-                                        <div className="absolute top-0 right-0 w-32 h-32 bg-[var(--warning)] opacity-[0.03] blur-2xl rounded-full" />
+                                        <div className="absolute top-0 end-0 w-32 h-32 bg-[var(--warning)] opacity-[0.03] blur-2xl rounded-full" aria-hidden="true" />
                                     )}
 
                                     {/* Header */}
-                                    <div className="flex items-center justify-between mb-4 relative z-10">
-                                        <div className="flex items-center gap-4">
-                                            <div className="relative w-12 h-12 rounded-[1rem] overflow-hidden shadow-sm group-hover:scale-105 transition-transform duration-500 bg-[var(--background)] flex items-center justify-center">
+                                    <div className="flex items-center justify-between gap-2 mb-4 relative z-10">
+                                        <div className="flex items-center gap-3 min-w-0">
+                                            <div className="relative w-12 h-12 rounded-[1rem] overflow-hidden shadow-sm group-hover:scale-105 transition-transform duration-500 bg-[var(--background)] flex items-center justify-center shrink-0">
                                                 {order.restaurant_image ? (
                                                     <Image src={order.restaurant_image} alt={restaurantName} fill className="object-cover" />
                                                 ) : (
-                                                    <UtensilsCrossed size={20} className="text-[var(--text-muted)]" />
+                                                    <UtensilsCrossed size={20} className="text-[var(--text-muted)]" aria-hidden="true" />
                                                 )}
                                             </div>
-                                            <div>
-                                                <h3 className="font-bold text-base font-drama text-[var(--text-primary)] truncate max-w-[120px]">{restaurantName}</h3>
+                                            <div className="min-w-0">
+                                                <h3 className="font-bold text-base font-drama text-[var(--text-primary)] truncate">{restaurantName}</h3>
                                                 <p className="text-[11px] text-[var(--text-muted)] font-bold uppercase mt-0.5">طلب #{order.order_number}</p>
                                             </div>
                                         </div>
                                         <div
-                                            className="px-3 py-1.5 rounded-full text-[11px] font-bold flex items-center gap-1.5 shadow-sm border"
-                                            style={{ backgroundColor: `${status.color}15`, color: status.color, borderColor: `${status.color}30` }}
+                                            className={`shrink-0 px-3 py-1.5 rounded-full text-[11px] font-bold flex items-center gap-1.5 shadow-sm border ${status.badgeClass}`}
                                         >
-                                            <StatusIcon size={12} strokeWidth={3} />
+                                            <StatusIcon size={12} strokeWidth={3} aria-hidden="true" />
                                             {status.label}
                                         </div>
                                     </div>
 
-                                    {/* Items */}
-                                    <div className="text-xs font-medium text-[var(--text-secondary)] mb-4 relative z-10 leading-relaxed bg-[var(--background)] p-3 rounded-[1rem] border border-[var(--border)]">
+                                    {/* Items Summary */}
+                                    <div className="text-xs font-medium text-[var(--text-secondary)] mb-3 relative z-10 leading-relaxed bg-[var(--background)] p-3 rounded-[1rem] border border-[var(--border)]">
                                         {order.items.map((item, idx) => (
                                             <span key={`${item.menu_item_id}-${idx}`} className="inline-block">
-                                                <strong className="text-[var(--text-primary)]">{item.quantity}×</strong> {item.name}
-                                                {idx < order.items.length - 1 && <span className="text-[var(--border)] mx-1">|</span>}
+                                                <strong className="text-[var(--text-primary)]">{item.quantity}×</strong> {item.name_ar || item.name}
+                                                {idx < order.items.length - 1 && <span className="text-[var(--text-muted)] mx-1">|</span>}
                                             </span>
                                         ))}
                                     </div>
+
+                                    {/* ETA */}
+                                    {isActive && (
+                                        <div className="flex items-center gap-1.5 text-[11px] font-bold text-[var(--text-secondary)] mb-4 relative z-10">
+                                            <Clock size={13} className="text-[var(--primary)] shrink-0" aria-hidden="true" />
+                                            <span>الوقت المتوقع: {etaLabel}</span>
+                                        </div>
+                                    )}
 
                                     {/* Active Tracking Timeline */}
                                     {isActive && currentStep >= 0 && (
@@ -375,11 +505,12 @@ export default function OrdersPage() {
                                             {TRACKING_STEPS.map((step, idx) => {
                                                 const reached = idx <= currentStep
                                                 const current = idx === currentStep
+                                                const stepLabel = ORDER_STATUS_META[step]?.label ?? step
                                                 return (
-                                                    <div key={step.status} className="flex-1 flex flex-col items-center gap-1">
+                                                    <div key={step} className="flex-1 flex flex-col items-center gap-1">
                                                         <div className={`h-1.5 w-full rounded-full ${reached ? 'bg-[var(--primary)]' : 'bg-[var(--border)]'}`} />
-                                                        <span className={`text-[11px] font-bold ${current ? 'text-[var(--primary)]' : 'text-[var(--text-muted)]'}`}>
-                                                            {step.label}
+                                                        <span className={`text-[11px] font-bold text-center ${current ? 'text-[var(--primary)]' : 'text-[var(--text-muted)]'}`}>
+                                                            {stepLabel}
                                                         </span>
                                                     </div>
                                                 )
@@ -388,37 +519,55 @@ export default function OrdersPage() {
                                     )}
 
                                     {order.status === 'cancelled' && order.cancellation_reason && (
-                                        <p className="text-[11px] font-medium text-red-500 mb-4 relative z-10">
+                                        <p className="text-[11px] font-medium text-[var(--error-text)] mb-4 relative z-10 break-words">
                                             سبب الإلغاء: {order.cancellation_reason}
                                         </p>
                                     )}
 
                                     {/* Footer */}
                                     <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[var(--border)] relative z-10">
-                                        <div className="flex items-center gap-3">
+                                        <div className="flex items-center gap-3 min-w-0">
                                             <span className="text-[11px] font-bold text-[var(--text-muted)] uppercase bg-[var(--background)] px-2 py-1 rounded-md border border-[var(--border)]">{formatDate(order.created_at)}</span>
                                             <span className="font-bold text-base text-[var(--primary)] font-drama" dir="ltr">{formatDa(order.total_da)}</span>
                                         </div>
 
-                                        <div className="flex items-center gap-2">
-                                            {canCancel && (
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            {confirmCancelId === order.id && canCancel ? (
+                                                <>
+                                                    <span className="text-[11px] font-bold text-[var(--text-primary)]">تأكيد الإلغاء؟</span>
+                                                    <button
+                                                        onClick={() => void handleCancel(order.id)}
+                                                        disabled={cancellingId === order.id}
+                                                        className="flex items-center gap-1.5 px-3 py-2 bg-[var(--error-text)] text-[var(--background)] rounded-full text-[11px] font-bold border border-[var(--error-text)] transition-all hover:bg-[var(--error-soft)] hover:text-[var(--error-text)] disabled:bg-[var(--border)] disabled:text-[var(--text-muted)] disabled:border-[var(--border)] disabled:cursor-not-allowed"
+                                                    >
+                                                        {cancellingId === order.id ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <XCircle size={13} aria-hidden="true" />}
+                                                        تأكيد الإلغاء
+                                                    </button>
+                                                    <button
+                                                        onClick={() => setConfirmCancelId(null)}
+                                                        disabled={cancellingId === order.id}
+                                                        className="px-3 py-2 rounded-full text-[11px] font-bold bg-[var(--surface)] border border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:text-[var(--text-muted)] disabled:cursor-not-allowed"
+                                                    >
+                                                        تراجع
+                                                    </button>
+                                                </>
+                                            ) : canCancel ? (
                                                 <button
-                                                    onClick={() => void handleCancel(order.id)}
-                                                    disabled={cancellingId === order.id}
-                                                    className="flex items-center gap-1.5 px-3 py-2 bg-red-500/10 text-red-600 rounded-full text-[11px] font-bold border border-red-500/20 transition-all hover:bg-red-500/15 disabled:opacity-50"
+                                                    onClick={() => { setActionError(null); setConfirmCancelId(order.id) }}
+                                                    className="flex items-center gap-1.5 px-3 py-2 bg-[var(--error-soft)] text-[var(--error-text)] rounded-full text-[11px] font-bold border border-[var(--error)]/30 transition-all hover:border-[var(--error)]"
                                                 >
-                                                    {cancellingId === order.id ? <Loader2 size={13} className="animate-spin" /> : <XCircle size={13} />}
+                                                    <XCircle size={13} aria-hidden="true" />
                                                     إلغاء الطلب
                                                 </button>
-                                            )}
+                                            ) : null}
 
                                             {canReorder && (
                                                 <button
                                                     onClick={() => void handleReorder(order)}
                                                     disabled={reorderingId === order.id}
-                                                    className="flex items-center gap-1.5 px-4 py-2 bg-[var(--primary)] text-white rounded-full text-[11px] font-bold uppercase transition-all hover:bg-[var(--primary-dark)] shadow-[var(--shadow-sm)] hover:scale-105 active:scale-95 disabled:opacity-60"
+                                                    className="flex items-center gap-1.5 px-4 py-2 bg-[var(--primary)] text-[var(--on-primary)] rounded-full text-[11px] font-bold uppercase transition-all hover:bg-[var(--primary-dark)] shadow-[var(--shadow-sm)] hover:scale-105 active:scale-95 disabled:bg-[var(--border)] disabled:text-[var(--text-muted)] disabled:cursor-not-allowed disabled:hover:scale-100"
                                                 >
-                                                    {reorderingId === order.id ? <Loader2 size={14} className="animate-spin" /> : <RotateCcw size={14} />}
+                                                    {reorderingId === order.id ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <RotateCcw size={14} aria-hidden="true" />}
                                                     إعادة الطلب
                                                 </button>
                                             )}
@@ -428,7 +577,7 @@ export default function OrdersPage() {
                                                 className="flex items-center gap-1 px-3 py-2 rounded-full text-[11px] font-bold bg-[var(--background)] border border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
                                                 aria-expanded={isExpanded}
                                             >
-                                                {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                                                {isExpanded ? <ChevronUp size={13} aria-hidden="true" /> : <ChevronDown size={13} aria-hidden="true" />}
                                                 التفاصيل
                                             </button>
                                         </div>
@@ -445,12 +594,12 @@ export default function OrdersPage() {
                                             </div>
                                             {order.delivery_location?.address && (
                                                 <div className="flex items-start gap-2 text-[var(--text-secondary)]">
-                                                    <MapPin size={14} className="text-[var(--primary)] shrink-0 mt-0.5" />
-                                                    <span>{order.delivery_location.address}</span>
+                                                    <MapPin size={14} className="text-[var(--primary)] shrink-0 mt-0.5" aria-hidden="true" />
+                                                    <span className="break-words">{order.delivery_location.address}</span>
                                                 </div>
                                             )}
                                             {order.delivery_notes && (
-                                                <p className="text-[var(--text-muted)]">ملاحظات: {order.delivery_notes}</p>
+                                                <p className="text-[var(--text-muted)] break-words">ملاحظات: {order.delivery_notes}</p>
                                             )}
                                             {order.restaurant_phone && (
                                                 <a
@@ -458,39 +607,48 @@ export default function OrdersPage() {
                                                     className="flex items-center gap-2 text-[var(--primary)] font-bold"
                                                     dir="ltr"
                                                 >
-                                                    <Phone size={14} />
+                                                    <Phone size={14} aria-hidden="true" />
                                                     {order.restaurant_phone}
                                                 </a>
                                             )}
 
-                                            <div className="bg-[var(--background)] rounded-[1rem] border border-[var(--border)] p-3 space-y-2">
+                                            <div className="bg-[var(--background)] rounded-[1rem] border border-[var(--border)] p-3 space-y-3">
                                                 {order.items.map((item, idx) => (
-                                                    <div key={`detail-${item.menu_item_id}-${idx}`} className="flex justify-between gap-3 text-[var(--text-secondary)]">
-                                                        <span>
-                                                            <strong className="text-[var(--text-primary)]">{item.quantity}×</strong> {item.name}
-                                                            {item.notes && <span className="block text-[11px] text-[var(--text-muted)] mt-0.5">{item.notes}</span>}
-                                                        </span>
-                                                        <span dir="ltr" className="shrink-0">{formatDa(item.price_da * item.quantity)}</span>
+                                                    <div key={`detail-${item.menu_item_id}-${idx}`} className="flex items-start justify-between gap-3 text-[var(--text-secondary)]">
+                                                        <div className="min-w-0">
+                                                            <p className="text-[var(--text-primary)] font-bold break-words">
+                                                                <span className="text-[var(--primary)]">{item.quantity}×</span> {item.name_ar || item.name}
+                                                            </p>
+                                                            <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                                                                {formatDa(item.price_da)} للوحدة
+                                                            </p>
+                                                            {item.notes && (
+                                                                <p className="text-[11px] text-[var(--text-muted)] mt-0.5 break-words">ملاحظة: {item.notes}</p>
+                                                            )}
+                                                        </div>
+                                                        <span dir="ltr" className="shrink-0 font-bold">{formatDa(item.price_da * item.quantity)}</span>
                                                     </div>
                                                 ))}
                                             </div>
 
                                             <div className="space-y-1.5 text-[var(--text-secondary)]">
-                                                <div className="flex justify-between">
+                                                <div className="flex justify-between gap-3">
                                                     <span>المجموع الفرعي</span>
                                                     <span dir="ltr">{formatDa(order.subtotal_da)}</span>
                                                 </div>
-                                                <div className="flex justify-between">
-                                                    <span>رسوم التوصيل</span>
-                                                    <span dir="ltr">{order.delivery_fee_da === 0 ? 'مجاني' : formatDa(order.delivery_fee_da)}</span>
-                                                </div>
+                                                {order.is_delivery && (
+                                                    <div className="flex justify-between gap-3">
+                                                        <span>رسوم التوصيل</span>
+                                                        <span dir="ltr">{order.delivery_fee_da === 0 ? 'مجاني' : formatDa(order.delivery_fee_da)}</span>
+                                                    </div>
+                                                )}
                                                 {order.discount_da > 0 && (
-                                                    <div className="flex justify-between text-emerald-600">
+                                                    <div className="flex justify-between gap-3 text-[var(--success-text)]">
                                                         <span>الخصم</span>
                                                         <span dir="ltr">-{formatDa(order.discount_da)}</span>
                                                     </div>
                                                 )}
-                                                <div className="flex justify-between font-bold text-[var(--text-primary)] pt-1.5 border-t border-[var(--border)]">
+                                                <div className="flex justify-between gap-3 font-bold text-[var(--text-primary)] pt-1.5 border-t border-[var(--border)]">
                                                     <span>الإجمالي</span>
                                                     <span dir="ltr">{formatDa(order.total_da)}</span>
                                                 </div>

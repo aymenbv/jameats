@@ -15,12 +15,12 @@ export function Header({
     profileImage = '/icons/icon-192x192.png'
 }: HeaderProps) {
     return (
-        <header className="flex items-center justify-between px-6 py-4 sticky top-0 z-30 glass w-full">
+        <header className="flex items-center justify-between gap-2 px-6 py-4 sticky top-0 z-30 glass w-full">
             {/* Profile */}
             <Link
                 href="/profile"
                 aria-label={userName ? `حساب ${userName}` : 'الملف الشخصي'}
-                className="flex items-center gap-2 transition-transform hover:scale-105 active:scale-95 group"
+                className="flex min-w-0 items-center gap-2 transition-transform hover:scale-105 active:scale-95 group shrink-0"
             >
                 <div className="h-11 w-11 rounded-[1.2rem] overflow-hidden relative border border-[var(--border)] shadow-sm group-hover:shadow-md transition-shadow">
                     <Image
@@ -41,7 +41,7 @@ export function Header({
             <Link
                 href="/"
                 aria-label="JamEats — الصفحة الرئيسية"
-                className="flex items-center gap-2"
+                className="flex min-w-0 items-center gap-2"
             >
                 <Image
                     src="/logo-mark.png"
@@ -50,17 +50,17 @@ export function Header({
                     height={240}
                     className="h-10 w-auto object-contain sm:h-11"
                 />
-                <span className="text-xl font-bold font-drama italic tracking-tight text-[var(--text-primary)]">JamEats</span>
+                <span className="text-lg sm:text-xl font-bold font-drama italic tracking-tight text-[var(--text-primary)] whitespace-nowrap">JamEats</span>
             </Link>
 
             {/* Notifications */}
             <Link
                 href="/orders"
                 aria-label="الطلبات والإشعارات"
-                className="relative h-11 w-11 rounded-[1.2rem] flex items-center justify-center bg-[var(--surface)] border border-[var(--border)] transition-all hover:bg-[var(--background)] hover:scale-105 hover:shadow-sm active:scale-95"
+                className="relative shrink-0 h-11 w-11 rounded-[1.2rem] flex items-center justify-center bg-[var(--surface)] border border-[var(--border)] transition-all hover:bg-[var(--background)] hover:scale-105 hover:shadow-sm active:scale-95"
             >
-                <Bell size={20} className="text-[var(--text-secondary)]" />
-                <span className="absolute top-2.5 right-2.5 h-2 w-2 bg-[var(--primary)] rounded-full border border-[var(--surface)]" />
+                <Bell size={20} className="text-[var(--text-secondary)]" aria-hidden="true" />
+                <span className="absolute top-2.5 end-2.5 h-2 w-2 bg-[var(--primary)] rounded-full border border-[var(--surface)]" aria-hidden="true" />
             </Link>
         </header>
     )
@@ -101,10 +101,10 @@ export function SearchBar() {
         <section className="px-6 py-4 relative z-10 w-full">
             <Link href="/search" className="block w-full group">
                 <div className="flex items-center gap-3 px-5 py-4 bg-[var(--surface)] rounded-[1.5rem] border border-[var(--border)] shadow-[var(--shadow-sm)] transition-all duration-300 group-hover:shadow-[var(--shadow-md)] group-hover:scale-[1.01] group-hover:border-[var(--border-light)]">
-                    <Search size={22} className="text-[var(--text-muted)] group-hover:text-[var(--primary)] transition-colors" />
-                    <span className="text-[var(--text-muted)] text-sm font-medium flex-1">ابحث عن مطعم النخبة أو طبقك المفضل...</span>
-                    <div className="w-8 h-8 rounded-xl bg-[var(--background)] flex items-center justify-center border border-[var(--border-light)] group-hover:bg-[var(--primary-soft)] transition-colors">
-                        <Filter size={16} className="text-[var(--text-secondary)] group-hover:text-[var(--primary)]" />
+                    <Search size={22} className="shrink-0 text-[var(--text-muted)] group-hover:text-[var(--primary)] transition-colors" aria-hidden="true" />
+                    <span className="text-[var(--text-muted)] text-sm font-medium flex-1 min-w-0 truncate">ابحث عن مطعم النخبة أو طبقك المفضل...</span>
+                    <div className="shrink-0 w-8 h-8 rounded-xl bg-[var(--background)] flex items-center justify-center border border-[var(--border-light)] group-hover:bg-[var(--primary-soft)] transition-colors">
+                        <Filter size={16} className="text-[var(--text-secondary)] group-hover:text-[var(--primary)]" aria-hidden="true" />
                     </div>
                 </div>
             </Link>
