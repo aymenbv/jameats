@@ -34,9 +34,14 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  themeColor: "#22c55e",
+  viewportFit: "cover",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#FAF8F5" },
+    { media: "(prefers-color-scheme: dark)", color: "#0D0D12" },
+  ],
 };
+
+const themeInitScript = `(function(){try{var raw=localStorage.getItem('jameats-theme');if(!raw)return;var parsed=JSON.parse(raw);var state=parsed&&typeof parsed==='object'&&'state' in parsed?parsed.state:parsed;if(!state||typeof state!=='object')return;var theme=state.theme;if(theme==='dark'||theme==='light'){document.documentElement.classList.toggle('dark',theme==='dark');}var lang=state.language;if(lang==='ar'||lang==='fr'||lang==='en'){document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr';}}catch(e){}})();`;
 
 export default function RootLayout({
   children,
@@ -44,7 +49,10 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="ar" dir="rtl">
+    <html lang="ar" dir="rtl" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+      </head>
       <body className={`${inter.variable} ${cairo.variable} ${playfair.variable} antialiased`}>
         <NoiseOverlay />
         <ThemeProvider>

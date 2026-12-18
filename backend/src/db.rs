@@ -135,6 +135,78 @@ pub fn now_unix_secs() -> i64 {
     (worker::Date::now().as_millis() / 1000) as i64
 }
 
+/// Returns the effective unit price after applying a discount only when it is a
+/// strictly positive value below the base price.
+pub fn effective_unit_price(price_da: i64, discount_price_da: Option<i64>) -> i64 {
+    match discount_price_da {
+        Some(discount) if discount > 0 && discount < price_da => discount,
+        _ => price_da,
+    }
+}
+
+/// Returns whether panic mode is currently suppressing orders for a restaurant.
+pub fn is_panic_active(panic_mode: bool, panic_until: Option<&str>, now_iso_str: &str) -> bool {
+    panic_mode && panic_until.map(|until| until > now_iso_str).unwrap_or(true)
+}
+
+/// Returns whether a restaurant can accept new orders right now.
+pub fn is_restaurant_orderable(
+    is_active: bool,
+    is_verified: bool,
+    is_open: bool,
+    panic_mode: bool,
+    panic_until: Option<&str>,
+    now_iso_str: &str,
+) -> bool {
+    is_active && is_verified && is_open && !is_panic_active(panic_mode, panic_until, now_iso_str)
+}
+
+const MILLIS_PER_DAY_I64: i64 = 86_400_000;
+/// Africa/Algiers stays on UTC+1 year-round (no daylight saving time).
+const ALGIERS_UTC_OFFSET_MILLIS: i64 = 3_600_000;
+
+fn civil_from_days(days_since_epoch: i64) -> (i64, i64, i64) {
+    let z = days_since_epoch + 719_468;
+    let era = (if z >= 0 { z } else { z - 146_096 }) / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let year = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    (year + if month <= 2 { 1 } else { 0 }, month, day)
+}
+
+fn format_utc_millis_iso(millis: i64) -> String {
+    let days = millis.div_euclid(MILLIS_PER_DAY_I64);
+    let millis_of_day = millis.rem_euclid(MILLIS_PER_DAY_I64);
+    let (year, month, day) = civil_from_days(days);
+    let hours = millis_of_day / 3_600_000;
+    let minutes = (millis_of_day % 3_600_000) / 60_000;
+    let seconds = (millis_of_day % 60_000) / 1_000;
+    let ms = millis_of_day % 1_000;
+    format!("{year:04}-{month:02}-{day:02}T{hours:02}:{minutes:02}:{seconds:02}.{ms:03}Z")
+}
+
+/// Pure helper returning the UTC ISO bounds of the `Africa/Algiers` (UTC+1)
+/// calendar day containing `now_millis`.
+pub fn algiers_day_utc_window(now_millis: u64) -> (String, String) {
+    let local_millis = now_millis as i64 + ALGIERS_UTC_OFFSET_MILLIS;
+    let local_day_start = local_millis.div_euclid(MILLIS_PER_DAY_I64) * MILLIS_PER_DAY_I64;
+    let utc_start = local_day_start - ALGIERS_UTC_OFFSET_MILLIS;
+    let utc_end = utc_start + MILLIS_PER_DAY_I64;
+    (
+        format_utc_millis_iso(utc_start),
+        format_utc_millis_iso(utc_end),
+    )
+}
+
+/// Returns the `[start, end)` UTC ISO window for today's `Africa/Algiers` calendar day.
+pub fn today_algiers_utc_window() -> (String, String) {
+    algiers_day_utc_window(worker::Date::now().as_millis())
+}
+
 /// Normalizes Arabic text for accent/hamza/taa-marbuta insensitive search.
 pub fn normalize_arabic(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
@@ -241,5 +313,83 @@ mod tests {
         assert_eq!(months_to_millis(2), 2 * 30 * MILLIS_PER_DAY);
         assert_eq!(bool_to_i64(true), 1);
         assert_eq!(bool_to_i64(false), 0);
+    }
+
+    #[test]
+    fn effective_unit_price_applies_only_strictly_positive_smaller_discounts() {
+        assert_eq!(effective_unit_price(800, None), 800);
+        assert_eq!(effective_unit_price(800, Some(650)), 650);
+        assert_eq!(effective_unit_price(800, Some(0)), 800);
+        assert_eq!(effective_unit_price(800, Some(-50)), 800);
+        assert_eq!(effective_unit_price(800, Some(800)), 800);
+        assert_eq!(effective_unit_price(800, Some(900)), 800);
+        assert_eq!(effective_unit_price(0, Some(0)), 0);
+    }
+
+    #[test]
+    fn panic_mode_activation_honors_expiry_boundary() {
+        let now = "2026-12-18T12:00:00.000Z";
+        assert!(!is_panic_active(false, None, now));
+        assert!(!is_panic_active(
+            false,
+            Some("2026-12-19T00:00:00.000Z"),
+            now
+        ));
+        assert!(is_panic_active(true, None, now));
+        assert!(is_panic_active(
+            true,
+            Some("2026-12-19T00:00:00.000Z"),
+            now
+        ));
+        assert!(!is_panic_active(true, Some(now), now));
+        assert!(!is_panic_active(
+            true,
+            Some("2026-12-17T00:00:00.000Z"),
+            now
+        ));
+    }
+
+    #[test]
+    fn restaurant_orderable_requires_flags_open_and_no_active_panic() {
+        let now = "2026-12-18T12:00:00.000Z";
+        let future = Some("2026-12-18T13:00:00.000Z");
+        let past = Some("2026-12-18T11:00:00.000Z");
+        assert!(is_restaurant_orderable(true, true, true, false, None, now));
+        assert!(is_restaurant_orderable(true, true, true, true, past, now));
+        assert!(!is_restaurant_orderable(true, true, true, true, None, now));
+        assert!(!is_restaurant_orderable(
+            true, true, true, true, future, now
+        ));
+        assert!(!is_restaurant_orderable(false, true, true, false, None, now));
+        assert!(!is_restaurant_orderable(true, false, true, false, None, now));
+        assert!(!is_restaurant_orderable(true, true, false, false, None, now));
+    }
+
+    #[test]
+    fn algiers_day_window_uses_utc_plus_one_calendar_day() {
+        // 2026-12-18T10:30:00.000Z is 11:30 in Africa/Algiers (UTC+1).
+        let (start, end) = algiers_day_utc_window(1_797_589_800_000);
+        assert_eq!(start, "2026-12-17T23:00:00.000Z");
+        assert_eq!(end, "2026-12-18T23:00:00.000Z");
+
+        // 22:59:59.999Z is still 23:59:59.999 on Dec 18 in Algiers.
+        let (start, end) = algiers_day_utc_window(1_797_634_799_999);
+        assert_eq!(start, "2026-12-17T23:00:00.000Z");
+        assert_eq!(end, "2026-12-18T23:00:00.000Z");
+
+        // 23:00:00.000Z crosses midnight into Dec 19 in Algiers (UTC+1).
+        let (start, end) = algiers_day_utc_window(1_797_634_800_000);
+        assert_eq!(start, "2026-12-18T23:00:00.000Z");
+        assert_eq!(end, "2026-12-19T23:00:00.000Z");
+
+        // Year boundary.
+        let (start, end) = algiers_day_utc_window(1_798_759_800_000);
+        assert_eq!(start, "2026-12-31T23:00:00.000Z");
+        assert_eq!(end, "2027-01-01T23:00:00.000Z");
+
+        // Leap-day boundary.
+        let (start, end) = algiers_day_utc_window(1_709_163_000_000);
+        assert_eq!(start, "2024-02-28T23:00:00.000Z");
+        assert_eq!(end, "2024-02-29T23:00:00.000Z");
     }
 }

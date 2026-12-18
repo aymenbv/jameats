@@ -3,6 +3,7 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import { useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { AlertTriangle, Home, Loader2, LogOut } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -27,6 +28,7 @@ interface PortalShellProps {
     logoutRedirect?: string
     storeLinkLabel: string
     showStoreHomeIcon?: boolean
+    headerExtra?: ReactNode
     unauthorized?: {
         title: string
         message: string
@@ -48,28 +50,26 @@ export function PortalShell({
     logoutRedirect = '/login',
     storeLinkLabel,
     showStoreHomeIcon = false,
+    headerExtra,
     unauthorized,
     children,
 }: PortalShellProps) {
     const pathname = usePathname()
-    const { checking, authorized, user, handleLogout } = useRoleGuard({
+    const navRef = useRef<HTMLElement>(null)
+    const { checking, authorized, forbidden, user, handleLogout } = useRoleGuard({
         allowedRoles,
         loginRedirect,
         logoutRedirect,
+        redirectOnForbidden: !unauthorized,
     })
 
-    if (checking || (!authorized && !unauthorized)) {
-        return (
-            <div className="min-h-screen w-full bg-[var(--background)] text-[var(--text-primary)] flex flex-col items-center justify-center gap-4 px-6">
-                <Loader2 className="w-8 h-8 animate-spin text-[var(--primary)]" />
-                <p role="status" className="text-sm font-semibold text-[var(--text-secondary)]">
-                    {checkingMessage}
-                </p>
-            </div>
-        )
-    }
+    useEffect(() => {
+        if (!authorized) return
+        const activeLink = navRef.current?.querySelector<HTMLElement>('[aria-current="page"]')
+        activeLink?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+    }, [pathname, authorized])
 
-    if (!authorized && unauthorized) {
+    if (!authorized && (forbidden || !checking) && unauthorized) {
         return (
             <div className="min-h-screen w-full bg-[var(--background)] text-[var(--text-primary)] flex items-center justify-center px-6">
                 <div role="alert" className="card p-8 max-w-md w-full text-center">
@@ -82,6 +82,17 @@ export function PortalShell({
                         {unauthorized.actionLabel}
                     </Link>
                 </div>
+            </div>
+        )
+    }
+
+    if (checking || (!authorized && !unauthorized)) {
+        return (
+            <div className="min-h-screen w-full bg-[var(--background)] text-[var(--text-primary)] flex flex-col items-center justify-center gap-4 px-6">
+                <Loader2 className="w-8 h-8 animate-spin text-[var(--primary)]" />
+                <p role="status" className="text-sm font-semibold text-[var(--text-secondary)]">
+                    {checkingMessage}
+                </p>
             </div>
         )
     }
@@ -109,8 +120,9 @@ export function PortalShell({
                     </Link>
 
                     <nav
+                        ref={navRef}
                         aria-label={navAriaLabel}
-                        className="flex items-center gap-1 overflow-x-auto no-scrollbar order-3 lg:order-2 w-full lg:w-auto"
+                        className="flex items-center gap-1 overflow-x-auto no-scrollbar overscroll-x-contain snap-x snap-proximity scroll-px-1 p-1 order-3 lg:order-2 w-full lg:w-auto min-w-0"
                     >
                         {navItems.map((item) => {
                             const Icon = item.icon
@@ -123,7 +135,7 @@ export function PortalShell({
                                     key={item.href}
                                     href={item.href}
                                     aria-current={active ? 'page' : undefined}
-                                    className={`flex items-center gap-2 whitespace-nowrap px-3.5 py-2 rounded-xl text-xs font-bold transition-colors ${
+                                    className={`flex shrink-0 snap-start items-center gap-2 whitespace-nowrap px-3.5 py-2 rounded-xl text-xs font-bold transition-colors ${
                                         active
                                             ? 'bg-[var(--text-primary)] text-[var(--background)]'
                                             : 'text-[var(--text-secondary)] hover:bg-[var(--background)] hover:text-[var(--text-primary)]'
@@ -137,12 +149,12 @@ export function PortalShell({
                     </nav>
 
                     <div className="flex items-center gap-2 order-2 lg:order-3">
-                        <div className="hidden sm:block text-left pl-2">
+                        <div className="hidden sm:block text-end pe-2">
                             <p className="text-xs font-bold leading-none">
                                 {user?.name || defaultUserName}
                             </p>
-                            <p className="text-[10px] text-[var(--text-muted)] mt-1" dir="ltr">
-                                {user?.phone || user?.email}
+                            <p className="text-[10px] text-[var(--text-muted)] mt-1">
+                                <bdi dir="ltr">{user?.phone || user?.email}</bdi>
                             </p>
                         </div>
                         <Link
@@ -163,6 +175,9 @@ export function PortalShell({
                         </button>
                     </div>
                 </div>
+                {headerExtra ? (
+                    <div className="mx-auto max-w-7xl px-4 lg:px-8 pb-3">{headerExtra}</div>
+                ) : null}
             </header>
 
             <main className="mx-auto w-full max-w-7xl px-4 lg:px-8 py-6 lg:py-8">{children}</main>

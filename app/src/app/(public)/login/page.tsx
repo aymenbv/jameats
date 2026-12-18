@@ -3,6 +3,7 @@
 import Image from 'next/image'
 import { useRouter } from 'next/navigation'
 import { useState, useRef, useEffect } from 'react'
+import type { ClipboardEvent, KeyboardEvent } from 'react'
 import gsap from 'gsap'
 import { AlertCircle, Loader2, Store, UserRound } from 'lucide-react'
 import { ApiError, fetchAuthProviders, fetchMe, getGoogleSignInUrl, sendOtp, setStoredToken, verifyOtp } from '@/lib/api/client'
@@ -10,6 +11,9 @@ import { useUserStore } from '@/lib/stores'
 import type { UserRole } from '@/lib/types'
 
 type SignupRole = Extract<UserRole, 'customer' | 'vendor'>
+
+const OTP_LENGTH = 6
+const RESEND_COOLDOWN_SECS = 30
 
 const GOOGLE_ERROR_MESSAGES: Record<string, string> = {
     not_configured: 'تسجيل الدخول عبر Google غير مفعّل بعد على السيرفر (يلزم إضافة GOOGLE_CLIENT_ID و GOOGLE_CLIENT_SECRET في Cloudflare).',
@@ -22,9 +26,38 @@ const GOOGLE_ERROR_MESSAGES: Record<string, string> = {
     google_redirect_mismatch: 'رابط العودة (Redirect URI) غير مطابق لإعدادات Google Cloud Console.',
     google_invalid_grant: 'انتهت صلاحية رمز Google أو استُخدم مسبقاً، يرجى المحاولة مجدداً.',
     google_token_rejected: 'رفض خادم Google تبادل رمز الدخول، تحقق من إعدادات OAuth في Google Cloud Console.',
+    google_token_parse_error: 'تعذر قراءة استجابة Google لتسجيل الدخول. حاول مجدداً.',
     google_userinfo_failed: 'تعذر جلب بيانات حساب Google، حاول مجدداً.',
+    google_userinfo_parse_error: 'تعذر قراءة بيانات حساب Google. حاول مجدداً.',
     google_email_unverified: 'يرجى توثيق بريدك الإلكتروني في Google أولاً.',
     google_no_email: 'لم يُرجع حساب Google بريداً إلكترونياً.',
+    oauth_config_error: 'تعذر تحديد رابط العودة الخاص بـ Google OAuth. تحقق من إعدادات الخادم.',
+    state_sign_failed: 'تعذر إنشاء جلسة تسجيل الدخول عبر Google. تحقق من إعدادات الخادم وحاول مجدداً.',
+    MISSING_CODE: 'لم يُرجع Google رمز التفويض المطلوب. حاول مجدداً.',
+    MISSING_STATE: 'طلب تسجيل الدخول عبر Google غير مكتمل (state مفقود). حاول مجدداً.',
+    INTERNAL_ERROR: 'حدث خطأ داخلي في الخادم أثناء تسجيل الدخول عبر Google. حاول مجدداً.',
+}
+
+function sanitizeNextPath(raw: string | null | undefined): string | null {
+    if (!raw) return null
+    const candidate = raw.trim()
+    if (!candidate || !candidate.startsWith('/') || candidate.startsWith('//') || candidate.startsWith('/\\')) {
+        return null
+    }
+    if (candidate.includes('\\') || /[\u0000-\u001f\u007f]/.test(candidate)) {
+        return null
+    }
+    const lower = candidate.toLowerCase()
+    if (lower.includes('%5c') || lower.includes('%2f%2f') || lower.includes('%00')) {
+        return null
+    }
+    try {
+        const resolved = new URL(candidate, window.location.origin)
+        if (resolved.origin !== window.location.origin) return null
+        return `${resolved.pathname}${resolved.search}${resolved.hash}`
+    } catch {
+        return null
+    }
 }
 
 export default function LoginPage() {
@@ -38,13 +71,14 @@ export default function LoginPage() {
     const [googleEnabled, setGoogleEnabled] = useState<boolean | null>(null)
     const [isLoading, setIsLoading] = useState(false)
     const [error, setError] = useState<string | null>(null)
+    const [resendCooldown, setResendCooldown] = useState(0)
 
     const containerRef = useRef<HTMLDivElement>(null)
     const otpRefs = useRef<(HTMLInputElement | null)[]>([])
 
     // Ensure array length matches max length
     useEffect(() => {
-        otpRefs.current = otpRefs.current.slice(0, 6)
+        otpRefs.current = otpRefs.current.slice(0, OTP_LENGTH)
     }, [])
 
     useEffect(() => {
@@ -69,6 +103,13 @@ export default function LoginPage() {
                 GOOGLE_ERROR_MESSAGES[googleErr] ||
                     `تعذر تسجيل الدخول عبر Google (${googleErr}). حاول مجدداً.`
             )
+            search.delete('google_error')
+            const remaining = search.toString()
+            window.history.replaceState(
+                null,
+                '',
+                `${window.location.pathname}${remaining ? `?${remaining}` : ''}${window.location.hash}`
+            )
         }
 
         const hashRaw = window.location.hash.replace(/^#/, '')
@@ -78,7 +119,7 @@ export default function LoginPage() {
         if (!googleToken) return
 
         const rawNext = hashParams.get('next') || search.get('next')
-        const safeNext = rawNext && rawNext.startsWith('/') && !rawNext.startsWith('//') ? rawNext : null
+        const safeNext = sanitizeNextPath(rawNext)
         window.history.replaceState(null, '', window.location.pathname + window.location.search)
 
         let cancelled = false
@@ -117,11 +158,27 @@ export default function LoginPage() {
                 { y: 0, opacity: 1, duration: 0.8, stagger: 0.1, ease: 'power3.out' }
             )
         }, containerRef)
+        if (step === 'otp') {
+            const focusTimer = window.setTimeout(() => otpRefs.current[0]?.focus(), 50)
+            return () => {
+                window.clearTimeout(focusTimer)
+                ctx.revert()
+            }
+        }
         return () => ctx.revert()
     }, [step])
 
+    useEffect(() => {
+        if (step !== 'otp' || resendCooldown <= 0) return
+        const timer = window.setTimeout(() => {
+            setResendCooldown((seconds) => Math.max(0, seconds - 1))
+        }, 1000)
+        return () => window.clearTimeout(timer)
+    }, [step, resendCooldown])
+
     const handleSendOTP = async () => {
         if (phone.length < 9 || isLoading) return
+        if (step === 'otp' && resendCooldown > 0) return
         setIsLoading(true)
         setError(null)
         setDevOtp(null)
@@ -131,8 +188,13 @@ export default function LoginPage() {
                 setDevOtp(res.dev_otp)
             }
             setOtp(['', '', '', '', '', ''])
+            setResendCooldown(RESEND_COOLDOWN_SECS)
             setStep('otp')
         } catch (err) {
+            const retryAfter = err instanceof ApiError ? err.details?.retry_after_sec : undefined
+            if (typeof retryAfter === 'number' && retryAfter > 0) {
+                setResendCooldown(Math.ceil(retryAfter))
+            }
             setError(err instanceof ApiError ? err.message : 'تعذر إرسال رمز التوثيق. حاول مجدداً.')
         } finally {
             setIsLoading(false)
@@ -153,7 +215,7 @@ export default function LoginPage() {
             useUserStore.getState().setUser(res.user)
 
             const rawNext = new URLSearchParams(window.location.search).get('next')
-            const safeNext = rawNext && rawNext.startsWith('/') && !rawNext.startsWith('//') ? rawNext : null
+            const safeNext = sanitizeNextPath(rawNext)
             const destination =
                 safeNext ||
                 (res.user.role === 'vendor'
@@ -170,28 +232,78 @@ export default function LoginPage() {
     }
 
     const handleOtpChange = (index: number, value: string) => {
-        const digit = value.replace(/\D/g, '').slice(-1)
+        const digits = value.replace(/\D/g, '')
+        if (!digits) {
+            const nextOtp = [...otp]
+            nextOtp[index] = ''
+            setOtp(nextOtp)
+            return
+        }
         const nextOtp = [...otp]
-        nextOtp[index] = digit
+        let cursor = index
+        for (const digit of digits.slice(0, OTP_LENGTH - index)) {
+            nextOtp[cursor] = digit
+            cursor += 1
+        }
         setOtp(nextOtp)
-        if (digit && index < 5) {
+        otpRefs.current[Math.min(cursor, OTP_LENGTH - 1)]?.focus()
+    }
+
+    const handleOtpKeyDown = (index: number, event: KeyboardEvent<HTMLInputElement>) => {
+        if (event.key === 'Backspace') {
+            event.preventDefault()
+            const nextOtp = [...otp]
+            if (nextOtp[index]) {
+                nextOtp[index] = ''
+                setOtp(nextOtp)
+            } else if (index > 0) {
+                nextOtp[index - 1] = ''
+                setOtp(nextOtp)
+                otpRefs.current[index - 1]?.focus()
+            }
+            return
+        }
+        if (event.key === 'ArrowLeft' && index > 0) {
+            event.preventDefault()
+            otpRefs.current[index - 1]?.focus()
+        } else if (event.key === 'ArrowRight' && index < OTP_LENGTH - 1) {
+            event.preventDefault()
             otpRefs.current[index + 1]?.focus()
         }
     }
 
+    const handleOtpPaste = (index: number, event: ClipboardEvent<HTMLInputElement>) => {
+        const pasted = event.clipboardData.getData('text').replace(/\D/g, '')
+        if (!pasted) return
+        event.preventDefault()
+        const nextOtp = [...otp]
+        const digits = pasted.slice(0, OTP_LENGTH - index).split('')
+        digits.forEach((digit, offset) => {
+            nextOtp[index + offset] = digit
+        })
+        setOtp(nextOtp)
+        otpRefs.current[Math.min(index + digits.length, OTP_LENGTH - 1)]?.focus()
+    }
+
+    const phoneNational = phone.replace(/^0/, '')
+
     return (
         <div ref={containerRef} className="min-h-screen flex flex-col bg-[var(--background)]">
             {/* Main */}
-            <div className="flex-1 flex flex-col items-center justify-center px-8 pt-12 max-w-md mx-auto w-full">
+            <div className="flex-1 flex flex-col items-center justify-center px-4 sm:px-8 pt-12 max-w-md mx-auto w-full">
                 {/* Logo Cinematic Entrance */}
-                <h1 className="animate-item w-36 h-36 bg-[#FAF8F5] rounded-[2rem] flex items-center justify-center mb-5 shadow-[var(--shadow-lg)] border border-black/5 relative overflow-hidden">
+                <div className="animate-item w-36 h-36 bg-[var(--background)] rounded-[2rem] flex items-center justify-center mb-5 shadow-[var(--shadow-lg)] border border-[var(--border)] relative overflow-hidden">
                     <Image
                         src="/logo.png"
-                        alt="JamEats"
+                        alt=""
                         width={276}
                         height={300}
                         className="h-28 w-auto object-contain"
                     />
+                </div>
+
+                <h1 className="animate-item text-2xl font-bold tracking-tight text-[var(--text-primary)] text-center mb-2">
+                    تسجيل الدخول إلى JamEats
                 </h1>
 
                 <p className="animate-item text-[var(--text-muted)] text-sm font-medium text-center mb-12 uppercase">
@@ -199,8 +311,8 @@ export default function LoginPage() {
                 </p>
 
                 {error && (
-                    <div className="animate-item w-full mb-6 card p-4 border border-red-500/30 bg-red-500/5 flex items-start gap-3" role="alert">
-                        <AlertCircle size={18} className="text-red-500 shrink-0 mt-0.5" />
+                    <div className="animate-item w-full mb-6 card p-4 border border-[var(--error)]/30 bg-[var(--error-soft)] flex items-start gap-3" role="alert">
+                        <AlertCircle size={18} className="text-[var(--error-text)] shrink-0 mt-0.5" />
                         <p className="text-xs font-medium text-[var(--text-secondary)] leading-relaxed text-pretty">{error}</p>
                     </div>
                 )}
@@ -210,9 +322,10 @@ export default function LoginPage() {
                         {/* Role toggle */}
                         <div className="animate-item mb-6">
                             <span className="text-xs font-bold uppercase text-[var(--text-muted)] mb-2 block">نوع الحساب</span>
-                            <div className="grid grid-cols-2 gap-2 bg-[var(--surface)] border border-[var(--border)] p-1.5 rounded-[1.2rem]">
+                            <div role="group" aria-label="نوع الحساب" className="grid grid-cols-2 gap-2 bg-[var(--surface)] border border-[var(--border)] p-1.5 rounded-[1.2rem]">
                                 <button
                                     type="button"
+                                    aria-pressed={selectedRole === 'customer'}
                                     onClick={() => setSelectedRole('customer')}
                                     className={`py-2.5 rounded-[0.8rem] text-xs font-bold flex items-center justify-center gap-2 transition-all ${selectedRole === 'customer'
                                         ? 'bg-[var(--text-primary)] text-[var(--background)] shadow-sm'
@@ -224,6 +337,7 @@ export default function LoginPage() {
                                 </button>
                                 <button
                                     type="button"
+                                    aria-pressed={selectedRole === 'vendor'}
                                     onClick={() => setSelectedRole('vendor')}
                                     className={`py-2.5 rounded-[0.8rem] text-xs font-bold flex items-center justify-center gap-2 transition-all ${selectedRole === 'vendor'
                                         ? 'bg-[var(--text-primary)] text-[var(--background)] shadow-sm'
@@ -236,9 +350,11 @@ export default function LoginPage() {
                             </div>
                         </div>
 
-                        <label className="animate-item text-xs font-bold uppercase text-[var(--text-muted)] mb-2 block">الاسم الكامل</label>
+                        <label htmlFor="login-name" className="animate-item text-xs font-bold uppercase text-[var(--text-muted)] mb-2 block">الاسم الكامل</label>
                         <input
+                            id="login-name"
                             type="text"
+                            autoComplete="name"
                             value={name}
                             onChange={(e) => setName(e.target.value)}
                             placeholder="مثال: أحمد بن علي"
@@ -246,15 +362,18 @@ export default function LoginPage() {
                             className="animate-item w-full mb-6 bg-[var(--surface)] border border-[var(--border)] rounded-[1.5rem] px-5 py-4 text-sm font-medium focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary-soft)] outline-none transition-all shadow-[var(--shadow-sm)]"
                         />
 
-                        <label className="animate-item text-xs font-bold uppercase text-[var(--text-muted)] mb-2 block">رقم الهاتف القياسي</label>
+                        <label htmlFor="login-phone" className="animate-item text-xs font-bold uppercase text-[var(--text-muted)] mb-2 block">رقم الهاتف القياسي</label>
                         <div className="animate-item relative mb-8">
-                            <span className="absolute right-5 top-1/2 -translate-y-1/2 text-[var(--text-primary)] font-bold text-sm bg-[var(--surface)] px-2 rounded-md">+213</span>
+                            <span className="absolute start-5 top-1/2 -translate-y-1/2 text-[var(--text-primary)] font-bold text-sm bg-[var(--surface)] px-2 rounded-md">+213</span>
                             <input
+                                id="login-phone"
                                 type="tel"
+                                inputMode="numeric"
+                                autoComplete="tel"
                                 value={phone}
-                                onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
+                                onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
                                 placeholder="555 12 34 56"
-                                className="w-full bg-[var(--surface)] border border-[var(--border)] rounded-[1.5rem] px-5 py-4 pr-20 text-lg font-medium focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary-soft)] outline-none transition-all shadow-[var(--shadow-sm)]"
+                                className="w-full bg-[var(--surface)] border border-[var(--border)] rounded-[1.5rem] px-5 py-4 ps-20 text-lg font-medium focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary-soft)] outline-none transition-all shadow-[var(--shadow-sm)]"
                                 maxLength={10}
                                 autoFocus
                             />
@@ -292,7 +411,7 @@ export default function LoginPage() {
                                         return
                                     }
                                     const rawNext = new URLSearchParams(window.location.search).get('next')
-                                    window.location.href = getGoogleSignInUrl(selectedRole, rawNext)
+                                    window.location.href = getGoogleSignInUrl(selectedRole, sanitizeNextPath(rawNext))
                                 }}
                                 className="w-full bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--text-primary)] text-[var(--text-primary)] py-3.5 px-5 rounded-[1.5rem] text-sm font-bold flex items-center justify-center gap-3 transition-all shadow-[var(--shadow-sm)] disabled:opacity-50"
                             >
@@ -315,7 +434,7 @@ export default function LoginPage() {
                     <div className="w-full">
                         <p className="animate-item text-center text-[var(--text-muted)] text-sm mb-8 font-medium">
                             أدخل الرمز الآمن المرسل إلى <br />
-                            <span className="font-bold text-[var(--text-primary)] tracking-widest mt-2 block" dir="ltr">+213 {phone}</span>
+                            <span className="font-bold text-[var(--text-primary)] tracking-widest mt-2 block" dir="ltr">+213 {phoneNational}</span>
                         </p>
 
                         {devOtp && (
@@ -327,7 +446,12 @@ export default function LoginPage() {
                                     <span className="text-xl font-black tracking-[0.3em] text-[var(--primary)]" dir="ltr">{devOtp}</span>
                                     <button
                                         type="button"
-                                        onClick={() => setOtp(devOtp.replace(/\D/g, '').padEnd(6, '').slice(0, 6).split(''))}
+                                        onClick={() => {
+                                            const digits = devOtp.replace(/\D/g, '').slice(0, OTP_LENGTH)
+                                            const filled = Array.from({ length: OTP_LENGTH }, (_, i) => digits[i] ?? '')
+                                            setOtp(filled)
+                                            otpRefs.current[Math.min(filled.filter(Boolean).length, OTP_LENGTH - 1)]?.focus()
+                                        }}
                                         className="text-[11px] font-bold px-3 py-1.5 rounded-full bg-[var(--surface)] border border-[var(--border)] text-[var(--primary)] hover:border-[var(--primary)] transition-colors"
                                     >
                                         تعبئة تلقائية
@@ -336,22 +460,23 @@ export default function LoginPage() {
                             </div>
                         )}
 
-                        <div className="animate-item flex gap-3 justify-center mb-8" dir="ltr">
+                        <div className="animate-item flex gap-1.5 sm:gap-3 justify-center mb-8 w-full" dir="ltr">
                             {otp.map((digit, idx) => (
                                 <input
                                     key={idx}
+                                    id={`otp-digit-${idx}`}
                                     ref={el => { otpRefs.current[idx] = el }}
                                     type="text"
                                     inputMode="numeric"
+                                    autoComplete={idx === 0 ? 'one-time-code' : 'off'}
                                     maxLength={1}
                                     value={digit}
+                                    aria-label={`الرقم ${idx + 1} من ${OTP_LENGTH}`}
                                     onChange={(e) => handleOtpChange(idx, e.target.value)}
-                                    onKeyDown={(e) => {
-                                        if (e.key === 'Backspace' && !otp[idx] && idx > 0) {
-                                            otpRefs.current[idx - 1]?.focus()
-                                        }
-                                    }}
-                                    className="w-12 h-14 text-center text-xl font-bold bg-[var(--surface)] border border-[var(--border)] rounded-[1rem] focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary-soft)] outline-none transition-all shadow-sm"
+                                    onKeyDown={(e) => handleOtpKeyDown(idx, e)}
+                                    onPaste={(e) => handleOtpPaste(idx, e)}
+                                    onFocus={(e) => e.currentTarget.select()}
+                                    className="w-10 sm:w-12 h-14 p-0 min-w-0 text-center text-xl font-bold bg-[var(--surface)] border border-[var(--border)] rounded-[1rem] focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary-soft)] outline-none transition-all shadow-sm"
                                 />
                             ))}
                         </div>
@@ -377,11 +502,13 @@ export default function LoginPage() {
                         <div className="animate-item text-center mt-6 flex flex-col gap-3">
                             <button
                                 type="button"
-                                disabled={isLoading}
+                                disabled={isLoading || resendCooldown > 0}
                                 onClick={() => void handleSendOTP()}
-                                className="text-[var(--primary)] font-bold text-[11px] uppercase hover:text-[var(--text-primary)] transition-colors disabled:opacity-40"
+                                className="text-[var(--primary)] font-bold text-[11px] uppercase hover:text-[var(--text-primary)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                             >
-                                إعادة إرسال الرمز
+                                {resendCooldown > 0
+                                    ? `إعادة إرسال الرمز بعد ${resendCooldown} ثانية`
+                                    : 'إعادة إرسال الرمز'}
                             </button>
                             <button
                                 type="button"
@@ -391,6 +518,7 @@ export default function LoginPage() {
                                     setError(null)
                                     setDevOtp(null)
                                     setOtp(['', '', '', '', '', ''])
+                                    setResendCooldown(0)
                                 }}
                                 className="text-[var(--text-muted)] font-bold text-[11px] uppercase hover:text-[var(--primary)] transition-colors disabled:opacity-40"
                             >
@@ -405,9 +533,9 @@ export default function LoginPage() {
             <div className="p-8 text-center animate-item">
                 <p className="text-sm text-[var(--text-muted)] uppercase font-bold">
                     بالمتابعة، أنت توافق على بروتوكولات{' '}
-                    <span className="text-[var(--primary)] underline decoration-transparent">شروط الاستخدام</span>{' '}
+                    <span className="font-medium text-[var(--text-secondary)]">شروط الاستخدام</span>{' '}
                     و{' '}
-                    <span className="text-[var(--primary)] underline decoration-transparent">الخصوصية</span>
+                    <span className="font-medium text-[var(--text-secondary)]">الخصوصية</span>
                 </p>
             </div>
         </div>

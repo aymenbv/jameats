@@ -1,4 +1,5 @@
 import type {
+    AdminPayoutsResponse,
     ApiErrorBody,
     Commission,
     DeliveryZone,
@@ -8,7 +9,10 @@ import type {
     OrderEvent,
     OrderStatus,
     PayoutRequest,
+    PayoutStatus,
+    PayoutWithRestaurant,
     PlatformSettings,
+    PublicSettings,
     Referral,
     Restaurant,
     Subscription,
@@ -17,6 +21,15 @@ import type {
 } from '@/lib/types'
 
 const TOKEN_KEY = 'jameats_auth_token'
+const REQUEST_TIMEOUT_MS = 15_000
+
+function withRestaurantId(path: string, restaurantId?: string | null): string {
+    if (!restaurantId) return path
+    const trimmed = restaurantId.trim()
+    if (!trimmed) return path
+    const separator = path.includes('?') ? '&' : '?'
+    return `${path}${separator}restaurant_id=${encodeURIComponent(trimmed)}`
+}
 
 export function getApiBaseUrl(): string {
     if (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_API_URL) {
@@ -79,12 +92,45 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
         headers.set('Authorization', `Bearer ${token}`)
     }
 
-    const res = await fetch(`${base}${path}`, {
-        ...init,
-        headers,
-    })
+    const controller = new AbortController()
+    const externalSignal = init.signal
+    const onExternalAbort = () => controller.abort()
+    if (externalSignal) {
+        if (externalSignal.aborted) {
+            controller.abort()
+        } else {
+            externalSignal.addEventListener('abort', onExternalAbort, { once: true })
+        }
+    }
+    const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
 
-    const text = await res.text()
+    let res: Response
+    let text: string
+    try {
+        res = await fetch(`${base}${path}`, {
+            ...init,
+            headers,
+            signal: controller.signal,
+        })
+        text = await res.text()
+    } catch (error) {
+        if (error instanceof ApiError) throw error
+        if (externalSignal?.aborted) {
+            throw new ApiError(0, 'REQUEST_ABORTED', 'تم إلغاء الطلب.')
+        }
+        if (controller.signal.aborted) {
+            throw new ApiError(
+                408,
+                'REQUEST_TIMEOUT',
+                'انتهت مهلة الاتصال بالخادم. تحقق من اتصالك وحاول مجدداً.'
+            )
+        }
+        throw new ApiError(0, 'NETWORK_ERROR', 'تعذر الاتصال بالخادم. تحقق من اتصالك بالإنترنت.')
+    } finally {
+        clearTimeout(timeoutId)
+        externalSignal?.removeEventListener('abort', onExternalAbort)
+    }
+
     let data: unknown = null
     if (text) {
         try {
@@ -95,6 +141,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     }
 
     if (!res.ok) {
+        if (res.status === 401 && token && !path.startsWith('/api/auth/otp/')) {
+            setStoredToken(null)
+        }
         const errBody = data as ApiErrorBody | null
         const code = errBody?.error?.code || 'HTTP_ERROR'
         const msg = errBody?.error?.message || `HTTP ${res.status}`
@@ -147,7 +196,7 @@ export function fetchAuthProviders() {
 export function getGoogleSignInUrl(role: Extract<UserRole, 'customer' | 'vendor'> = 'customer', next?: string | null): string {
     const base = getApiBaseUrl()
     const qs = new URLSearchParams({ role })
-    if (next && next.startsWith('/') && !next.startsWith('//')) {
+    if (next && next.startsWith('/') && !next.startsWith('//') && !next.includes('\\')) {
         qs.set('next', next)
     }
     return `${base}/api/auth/google/start?${qs.toString()}`
@@ -196,6 +245,10 @@ export function fetchRestaurantDetail(id: string) {
 
 export function fetchFlashDeals() {
     return request<{ deals: FlashDeal[] }>('/api/flash-deals')
+}
+
+export function fetchPublicSettings() {
+    return request<PublicSettings>('/api/settings')
 }
 
 export function searchCatalog(q: string, filter: 'all' | 'restaurants' | 'products' = 'all') {
@@ -249,7 +302,7 @@ export function cancelOrderApi(id: string, reason?: string) {
 // Vendor Portal API
 // ============================================================
 
-export function fetchVendorOverview() {
+export function fetchVendorOverview(restaurantId?: string) {
     return request<{
         restaurant: Restaurant
         stats: {
@@ -260,78 +313,122 @@ export function fetchVendorOverview() {
             pending_commission_da: number
         }
         recent_orders: Order[]
-    }>('/api/vendor/overview')
+    }>(withRestaurantId('/api/vendor/overview', restaurantId))
 }
 
-export function fetchVendorKitchenOrders() {
-    return request<{ orders: Order[]; panic_mode: boolean }>('/api/vendor/kitchen/orders')
+export function fetchVendorKitchenOrders(restaurantId?: string) {
+    return request<{ orders: Order[]; panic_mode: boolean }>(
+        withRestaurantId('/api/vendor/kitchen/orders', restaurantId)
+    )
 }
 
-export function updateVendorOrderStatus(orderId: string, status: OrderStatus, reason?: string) {
-    return request<{ order: Order }>(`/api/vendor/orders/${encodeURIComponent(orderId)}/status`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status, reason }),
-    })
+export function updateVendorOrderStatus(
+    orderId: string,
+    status: OrderStatus,
+    reason?: string,
+    restaurantId?: string
+) {
+    return request<{ order: Order }>(
+        withRestaurantId(`/api/vendor/orders/${encodeURIComponent(orderId)}/status`, restaurantId),
+        {
+            method: 'PATCH',
+            body: JSON.stringify({ status, reason }),
+        }
+    )
 }
 
-export function updateVendorPanicMode(panicMode: boolean, durationMinutes?: number) {
-    return request<{ restaurant: Restaurant }>('/api/vendor/panic', {
+export function updateVendorPanicMode(
+    panicMode: boolean,
+    durationMinutes?: number,
+    restaurantId?: string
+) {
+    return request<{ restaurant: Restaurant }>(withRestaurantId('/api/vendor/panic', restaurantId), {
         method: 'PATCH',
         body: JSON.stringify({ panic_mode: panicMode, duration_minutes: durationMinutes }),
     })
 }
 
-export function fetchVendorMenu() {
-    return request<{ items: MenuItem[] }>('/api/vendor/menu')
+export function fetchVendorMenu(restaurantId?: string) {
+    return request<{ items: MenuItem[] }>(withRestaurantId('/api/vendor/menu', restaurantId))
 }
 
-export function createVendorMenuItem(payload: Omit<MenuItem, 'id' | 'restaurant_id' | 'created_at' | 'updated_at'>) {
-    return request<{ item: MenuItem }>('/api/vendor/menu', {
+export function createVendorMenuItem(
+    payload: Omit<MenuItem, 'id' | 'restaurant_id' | 'created_at' | 'updated_at'>,
+    restaurantId?: string
+) {
+    return request<{ item: MenuItem }>(withRestaurantId('/api/vendor/menu', restaurantId), {
         method: 'POST',
         body: JSON.stringify(payload),
     })
 }
 
-export function updateVendorMenuItem(id: string, payload: Partial<MenuItem>) {
-    return request<{ item: MenuItem }>(`/api/vendor/menu/${encodeURIComponent(id)}`, {
+export type UpdateVendorMenuItemPayload = Omit<
+    Partial<MenuItem>,
+    'discount_price_da' | 'name_ar' | 'description' | 'description_ar' | 'image_url'
+> & {
+    discount_price_da?: number | null
+    name_ar?: string | null
+    description?: string | null
+    description_ar?: string | null
+    image_url?: string | null
+}
+
+export function updateVendorMenuItem(
+    id: string,
+    payload: UpdateVendorMenuItemPayload,
+    restaurantId?: string
+) {
+    return request<{ item: MenuItem }>(
+        withRestaurantId(`/api/vendor/menu/${encodeURIComponent(id)}`, restaurantId),
+        {
+            method: 'PATCH',
+            body: JSON.stringify(payload),
+        }
+    )
+}
+
+export function deleteVendorMenuItem(id: string, restaurantId?: string) {
+    return request<{ deleted: boolean }>(
+        withRestaurantId(`/api/vendor/menu/${encodeURIComponent(id)}`, restaurantId),
+        {
+            method: 'DELETE',
+        }
+    )
+}
+
+export function updateVendorDelivery(
+    payload: {
+        delivery_enabled: boolean
+        delivery_radius_km: number
+        delivery_price_da: number
+        free_delivery_min_da?: number | null
+        delivery_zones?: DeliveryZone[]
+    },
+    restaurantId?: string
+) {
+    return request<{ restaurant: Restaurant }>(withRestaurantId('/api/vendor/delivery', restaurantId), {
         method: 'PATCH',
         body: JSON.stringify(payload),
     })
 }
 
-export function deleteVendorMenuItem(id: string) {
-    return request<{ deleted: boolean }>(`/api/vendor/menu/${encodeURIComponent(id)}`, {
+export function updateVendorSettings(payload: Partial<Restaurant>, restaurantId?: string) {
+    return request<{ restaurant: Restaurant }>(withRestaurantId('/api/vendor/settings', restaurantId), {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+    })
+}
+
+export function deleteVendorRestaurant(restaurantId?: string) {
+    return request<{ deleted: boolean }>(withRestaurantId('/api/vendor/settings', restaurantId), {
         method: 'DELETE',
     })
 }
 
-export function updateVendorDelivery(payload: {
-    delivery_enabled: boolean
-    delivery_radius_km: number
-    delivery_price_da: number
-    free_delivery_min_da?: number
-    delivery_zones?: DeliveryZone[]
-}) {
-    return request<{ restaurant: Restaurant }>('/api/vendor/delivery', {
-        method: 'PATCH',
-        body: JSON.stringify(payload),
-    })
-}
-
-export function updateVendorSettings(payload: Partial<Restaurant>) {
-    return request<{ restaurant: Restaurant }>('/api/vendor/settings', {
-        method: 'PATCH',
-        body: JSON.stringify(payload),
-    })
-}
-
-export function deleteVendorRestaurant() {
-    return request<{ deleted: boolean }>('/api/vendor/settings', {
-        method: 'DELETE',
-    })
-}
-
-export function fetchVendorEarnings(period: 'week' | 'month' | 'year' = 'month') {
+export function fetchVendorEarnings(
+    period: 'week' | 'month' | 'year' = 'month',
+    restaurantId?: string
+) {
     return request<{
         period: string
         gross_revenue_da: number
@@ -341,20 +438,23 @@ export function fetchVendorEarnings(period: 'week' | 'month' | 'year' = 'month')
         commission_rate: number
         transactions: { id: string; order_number: number; amount_da: number; commission_da: number; created_at: string }[]
         payouts: PayoutRequest[]
-    }>(`/api/vendor/earnings?period=${period}`)
+    }>(withRestaurantId(`/api/vendor/earnings?period=${period}`, restaurantId))
 }
 
-export function requestVendorPayout(amount_da: number, notes?: string) {
-    return request<{ payout: PayoutRequest }>('/api/vendor/payouts', {
+export function requestVendorPayout(amount_da: number, notes?: string, restaurantId?: string) {
+    return request<{ payout: PayoutRequest }>(withRestaurantId('/api/vendor/payouts', restaurantId), {
         method: 'POST',
         body: JSON.stringify({ amount_da, notes }),
     })
 }
 
-export function subscribeVendorPro() {
-    return request<{ subscription: Subscription; restaurant: Restaurant }>('/api/vendor/subscribe', {
-        method: 'POST',
-    })
+export function subscribeVendorPro(restaurantId?: string) {
+    return request<{ subscription: Subscription; restaurant: Restaurant }>(
+        withRestaurantId('/api/vendor/subscribe', restaurantId),
+        {
+            method: 'POST',
+        }
+    )
 }
 
 // ============================================================
@@ -448,6 +548,18 @@ export function updateAdminSettings(payload: Partial<PlatformSettings>) {
     })
 }
 
+export function fetchAdminPayouts(status?: string) {
+    const qs = status ? `?status=${encodeURIComponent(status)}` : ''
+    return request<AdminPayoutsResponse>(`/api/admin/payouts${qs}`)
+}
+
+export function updateAdminPayout(id: string, status: PayoutStatus, notes?: string) {
+    return request<{ payout: PayoutWithRestaurant }>(`/api/admin/payouts/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status, notes }),
+    })
+}
+
 // ============================================================
 // Real-Time WebSocket / Polling Helper
 // ============================================================
@@ -472,11 +584,19 @@ export function subscribeOrderEvents(
 
     const base = getApiBaseUrl()
     const wsBase = base.replace(/^http/i, 'ws')
-    const token = getStoredToken()
 
     let closed = false
     let ws: WebSocket | null = null
     let pollTimer: ReturnType<typeof setInterval> | null = null
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+    let reconnectAttempt = 0
+
+    const stopPollingFallback = () => {
+        if (pollTimer) {
+            clearInterval(pollTimer)
+            pollTimer = null
+        }
+    }
 
     const startPollingFallback = () => {
         if (closed || pollTimer || !onFallbackPoll) return
@@ -485,15 +605,23 @@ export function subscribeOrderEvents(
         }, 5000)
     }
 
-    if (!token) {
-        startPollingFallback()
-        return () => {
-            closed = true
-            if (pollTimer) clearInterval(pollTimer)
-        }
+    const scheduleReconnect = () => {
+        if (closed || reconnectTimer) return
+        const delay = Math.min(30_000, 1000 * 2 ** Math.min(reconnectAttempt, 5))
+        reconnectAttempt += 1
+        reconnectTimer = setTimeout(() => {
+            reconnectTimer = null
+            if (!closed) void connect()
+        }, delay)
     }
 
-    void (async () => {
+    const connect = async () => {
+        if (closed) return
+        const token = getStoredToken()
+        if (!token) {
+            startPollingFallback()
+            return
+        }
         try {
             const { ticket } = await createWsTicket()
             if (closed) return
@@ -506,8 +634,17 @@ export function subscribeOrderEvents(
                     ? `/api/orders/${encodeURIComponent(channel.id)}/ws?${params.toString()}`
                     : `/api/vendor/kitchen/ws?${params.toString()}`
 
-            ws = new WebSocket(`${wsBase}${path}`)
-            ws.onmessage = (msg) => {
+            const socket = new WebSocket(`${wsBase}${path}`)
+            ws = socket
+            socket.onopen = () => {
+                if (closed) {
+                    socket.close()
+                    return
+                }
+                reconnectAttempt = 0
+                stopPollingFallback()
+            }
+            socket.onmessage = (msg) => {
                 try {
                     const parsed = JSON.parse(msg.data) as OrderEvent
                     onEvent(parsed)
@@ -515,20 +652,34 @@ export function subscribeOrderEvents(
                     // Ignore malformed keepalive frames
                 }
             }
-            ws.onerror = () => startPollingFallback()
-            ws.onclose = () => {
-                if (!closed) startPollingFallback()
+            socket.onerror = () => {
+                startPollingFallback()
+            }
+            socket.onclose = () => {
+                if (ws === socket) ws = null
+                if (closed) return
+                startPollingFallback()
+                scheduleReconnect()
             }
         } catch {
+            if (closed) return
             startPollingFallback()
+            scheduleReconnect()
         }
-    })()
+    }
+
+    void connect()
 
     return () => {
         closed = true
-        if (pollTimer) clearInterval(pollTimer)
+        stopPollingFallback()
+        if (reconnectTimer) {
+            clearTimeout(reconnectTimer)
+            reconnectTimer = null
+        }
         if (ws && ws.readyState < WebSocket.CLOSING) {
             ws.close()
         }
+        ws = null
     }
 }

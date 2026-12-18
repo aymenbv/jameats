@@ -1,7 +1,8 @@
 'use client'
 
-import { useOrderTrackingStore, useCartStore } from '@/lib/stores'
+import { useOrderTrackingStore, useCartStore, useUserStore, useThemeStore } from '@/lib/stores'
 import { fetchOrderById, subscribeOrderEvents } from '@/lib/api/client'
+import { formatDa } from '@/lib/format'
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { motion, useAnimation, useMotionValue, type PanInfo } from 'framer-motion'
 import gsap from 'gsap'
@@ -13,18 +14,25 @@ interface SmartCartBubbleProps {
 }
 
 export function SmartCartBubble({ className = '' }: SmartCartBubbleProps) {
-    const { activeOrder, setActiveOrder, clearActiveOrder } = useOrderTrackingStore()
+    const { activeOrder, setActiveOrder, clearOrder } = useOrderTrackingStore()
     const { getItemCount } = useCartStore()
     const itemCount = getItemCount()
     const router = useRouter()
+    const isRtl = useThemeStore((state) => state.language === 'ar')
 
     const [mounted, setMounted] = useState(false)
-    const [isExpanded, setIsExpanded] = useState(false)
+    const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null)
     const [isDragging, setIsDragging] = useState(false)
+    const isExpanded = expandedOrderId !== null && activeOrder?.order.id === expandedOrderId
 
     useEffect(() => {
         const timer = window.setTimeout(() => setMounted(true), 0)
         return () => clearTimeout(timer)
+    }, [])
+
+    // Rehydrate persisted auth after hydration so SSR and client first render match.
+    useEffect(() => {
+        void useUserStore.persist.rehydrate()
     }, [])
 
     // Framer motion drag state
@@ -37,6 +45,8 @@ export function SmartCartBubble({ className = '' }: SmartCartBubbleProps) {
     const overlayRef = useRef<HTMLDivElement>(null)
     const contentRef = useRef<HTMLDivElement>(null)
     const dragTimeoutRef = useRef<number | undefined>(undefined)
+    const triggerRef = useRef<HTMLButtonElement>(null)
+    const wasExpandedRef = useRef(false)
 
     // Clear drag release timer on unmount.
     useEffect(() => {
@@ -120,30 +130,54 @@ export function SmartCartBubble({ className = '' }: SmartCartBubbleProps) {
     }, [])
 
     const handleCloseModal = useCallback(() => {
-        closeAnimations(() => setIsExpanded(false))
+        closeAnimations(() => setExpandedOrderId(null))
     }, [closeAnimations])
 
     const handleCloseRecord = () => {
         closeAnimations(() => {
-            setIsExpanded(false)
-            clearActiveOrder()
+            setExpandedOrderId(null)
+            clearOrder()
         })
     }
 
     useEffect(() => {
         if (!isExpanded) return
         const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') handleCloseModal()
+            if (event.key === 'Escape') {
+                event.preventDefault()
+                event.stopPropagation()
+                handleCloseModal()
+            }
         }
-        window.addEventListener('keydown', onKeyDown)
-        return () => window.removeEventListener('keydown', onKeyDown)
+        window.addEventListener('keydown', onKeyDown, true)
+        return () => window.removeEventListener('keydown', onKeyDown, true)
     }, [isExpanded, handleCloseModal])
+
+    // Move focus into the dialog when it opens.
+    useEffect(() => {
+        if (!isExpanded) return
+        const frame = window.requestAnimationFrame(() => {
+            modalRef.current?.focus()
+        })
+        return () => window.cancelAnimationFrame(frame)
+    }, [isExpanded])
+
+    // Restore focus to the bubble trigger when the dialog closes.
+    useEffect(() => {
+        if (isExpanded) {
+            wasExpandedRef.current = true
+            return
+        }
+        if (!wasExpandedRef.current) return
+        wasExpandedRef.current = false
+        triggerRef.current?.focus()
+    }, [isExpanded])
 
     const handleClick = () => {
         if (isDragging) return
 
         if (activeOrder) {
-            setIsExpanded(true)
+            setExpandedOrderId(activeOrder.order.id)
         } else {
             router.push('/cart')
         }
@@ -151,6 +185,9 @@ export function SmartCartBubble({ className = '' }: SmartCartBubbleProps) {
 
     // Avoid rendering on server to prevent Hydration Mismatch for persisted stores
     if (!mounted) return null
+
+    // Never show an empty dead bubble.
+    if (itemCount === 0 && !activeOrder) return null
 
     // Setup Ring properties if active order
     let progress = 0
@@ -165,10 +202,10 @@ export function SmartCartBubble({ className = '' }: SmartCartBubbleProps) {
 
     const getStatusColor = () => {
         if (!activeOrder) return 'var(--text-primary)'
-        if (activeOrder.order.status === 'cancelled') return '#ef4444'
-        if (progress <= 25) return '#3b82f6'
-        if (progress <= 75) return '#CC5833'
-        return '#22c55e'
+        if (activeOrder.order.status === 'cancelled') return 'var(--error)'
+        if (progress <= 25) return 'var(--info)'
+        if (progress <= 75) return 'var(--warning)'
+        return 'var(--success)'
     }
 
     const getStatusText = () => {
@@ -183,6 +220,18 @@ export function SmartCartBubble({ className = '' }: SmartCartBubbleProps) {
             default: return activeOrder.order.status
         }
     }
+
+    const activeStatus = activeOrder?.order.status
+    const estimatedMinutes = activeOrder?.estimatedMinutes ?? 0
+    const showEta =
+        Boolean(activeOrder) &&
+        activeStatus !== 'ready' &&
+        activeStatus !== 'delivered' &&
+        activeStatus !== 'cancelled'
+    const deliveryAddress =
+        activeOrder && activeOrder.order.is_delivery
+            ? (activeOrder.order.delivery_location?.address ?? '').trim()
+            : ''
 
     return (
         <>
@@ -199,6 +248,7 @@ export function SmartCartBubble({ className = '' }: SmartCartBubbleProps) {
                     className={`fixed bottom-[100px] right-5 z-[60] hover-lift touch-none cursor-grab active:cursor-grabbing ${className}`}
                 >
                     <button
+                        ref={triggerRef}
                         type="button"
                         onClick={handleClick}
                         aria-label={
@@ -247,12 +297,12 @@ export function SmartCartBubble({ className = '' }: SmartCartBubbleProps) {
 
                         {/* Badges */}
                         {activeOrder ? (
-                            <span className="absolute -top-1 -left-1 bg-[var(--text-primary)] text-[var(--background)] text-[11px] font-bold px-1.5 py-0.5 rounded-full shadow-md border border-[var(--border)] pointer-events-none">
-                                #{activeOrder.order.order_number}
+                            <span className="absolute -top-1 -end-1 bg-[var(--text-primary)] text-[var(--background)] text-[11px] font-bold px-1.5 py-0.5 rounded-full shadow-md border border-[var(--border)] pointer-events-none">
+                                <bdi dir="ltr">#{activeOrder.order.order_number}</bdi>
                             </span>
                         ) : (
                             itemCount > 0 && (
-                                <span className="absolute -top-1 -right-1 h-5 w-5 bg-[var(--primary)] text-white text-[11px] font-bold rounded-full flex items-center justify-center shadow-md border border-[var(--surface)] pointer-events-none">
+                                <span className="absolute -top-1 -start-1 h-5 w-5 bg-[var(--primary)] text-[var(--on-primary)] text-[11px] font-bold rounded-full flex items-center justify-center shadow-md border border-[var(--surface)] pointer-events-none">
                                     {itemCount > 9 ? '9+' : itemCount}
                                 </span>
                             )
@@ -267,13 +317,14 @@ export function SmartCartBubble({ className = '' }: SmartCartBubbleProps) {
                     ref={overlayRef}
                     className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-md"
                     onClick={handleCloseModal}
-                    role="dialog"
-                    aria-modal="true"
-                    aria-label="تتبع الطلب"
                 >
                     <div
                         ref={modalRef}
-                        className="w-full max-w-lg bg-[var(--surface)] text-[var(--text-primary)] sm:rounded-[2.5rem] rounded-t-[2.5rem] p-6 sm:p-8 border border-[var(--border)] shadow-[var(--shadow-lg)] relative overflow-hidden"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="smart-cart-modal-title"
+                        tabIndex={-1}
+                        className="w-full max-w-lg max-h-[90dvh] overflow-y-auto overflow-x-hidden overscroll-contain outline-none bg-[var(--surface)] text-[var(--text-primary)] sm:rounded-[2.5rem] rounded-t-[2.5rem] p-6 sm:p-8 border border-[var(--border)] shadow-[var(--shadow-lg)] relative"
                         onClick={e => e.stopPropagation()}
                     >
                         {/* Close button */}
@@ -281,7 +332,7 @@ export function SmartCartBubble({ className = '' }: SmartCartBubbleProps) {
                             type="button"
                             onClick={handleCloseModal}
                             aria-label="إغلاق نافذة تتبع الطلب"
-                            className="absolute top-6 left-6 p-2 rounded-full bg-[var(--background)] border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors z-20"
+                            className="absolute top-6 end-6 p-2 rounded-full bg-[var(--background)] border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors z-20"
                         >
                             <X size={18} />
                         </button>
@@ -298,11 +349,14 @@ export function SmartCartBubble({ className = '' }: SmartCartBubbleProps) {
                                         <ChefHat size={32} color={getStatusColor()} />
                                     )}
                                 </div>
-                                <h2 className="text-3xl font-bold font-drama italic tracking-tight mb-2">
+                                <h2
+                                    id="smart-cart-modal-title"
+                                    className="text-3xl font-bold font-drama italic tracking-tight mb-2"
+                                >
                                     {getStatusText()}
                                 </h2>
                                 <p className="text-sm font-bold tracking-widest uppercase text-[var(--text-muted)]">
-                                    طلب رقم #{activeOrder.order.order_number}
+                                    طلب رقم <bdi dir="ltr">#{activeOrder.order.order_number}</bdi>
                                 </p>
                             </div>
 
@@ -310,13 +364,15 @@ export function SmartCartBubble({ className = '' }: SmartCartBubbleProps) {
                             <div className="mb-8">
                                 <div className="flex justify-between text-[11px] font-bold mb-3 tracking-widest uppercase text-[var(--text-muted)]">
                                     <span>تقدم التحضير الملكي</span>
-                                    <span style={{ color: getStatusColor() }}>{progress}%</span>
+                                    <span style={{ color: getStatusColor() }}>
+                                        <bdi dir="ltr">{progress}%</bdi>
+                                    </span>
                                 </div>
                                 <div className="h-1.5 bg-[var(--background)] rounded-full overflow-hidden relative border border-[var(--border-light)]">
-                                    {/* Glow track */}
+                                    {/* Glow track — mirrors direction in RTL */}
                                     <div
-                                        className="absolute top-0 bottom-0 left-0 bg-gradient-to-r from-transparent via-white/50 to-transparent w-full opacity-30"
-                                        style={{ transform: `translateX(-${100 - progress}%)` }}
+                                        className="absolute top-0 bottom-0 start-0 bg-gradient-to-r from-transparent via-white/50 to-transparent w-full opacity-30"
+                                        style={{ transform: `translateX(${isRtl ? '' : '-'}${100 - progress}%)` }}
                                     />
                                     <div
                                         className="h-full rounded-full transition-all duration-1000 ease-out relative shadow-[0_0_10px_rgba(0,0,0,0.1)]"
@@ -326,15 +382,21 @@ export function SmartCartBubble({ className = '' }: SmartCartBubbleProps) {
                             </div>
 
                             {/* Info Grid */}
-                            <div className="grid grid-cols-2 gap-4 mb-8">
-                                {activeOrder.estimatedMinutes > 0 && (
+                            <div className={`grid ${showEta ? 'grid-cols-2' : 'grid-cols-1'} gap-4 mb-8`}>
+                                {showEta && (
                                     <div className="bg-[var(--background)] p-4 rounded-[1.2rem] border border-[var(--border)] flex flex-col justify-center items-center text-center gap-2 shadow-[var(--shadow-sm)]">
                                         <div className="p-2 rounded-full bg-[var(--surface)] text-[var(--warning)]">
                                             <Clock size={16} />
                                         </div>
                                         <div>
                                             <p className="text-[11px] uppercase font-bold text-[var(--text-muted)] tracking-widest mb-1 mt-1">الوقت المتوقع</p>
-                                            <p className="font-bold text-sm font-drama">{activeOrder.estimatedMinutes} دقيقة</p>
+                                            <p className="font-bold text-sm font-drama">
+                                                {estimatedMinutes > 0 ? (
+                                                    <bdi dir="ltr">{estimatedMinutes} دقيقة</bdi>
+                                                ) : (
+                                                    'قيد التقدير'
+                                                )}
+                                            </p>
                                         </div>
                                     </div>
                                 )}
@@ -343,8 +405,12 @@ export function SmartCartBubble({ className = '' }: SmartCartBubbleProps) {
                                         <MapPin size={16} />
                                     </div>
                                     <div>
-                                        <p className="text-[11px] uppercase font-bold text-[var(--text-muted)] tracking-widest mb-1 mt-1">موقع الاستلام</p>
-                                        <p className="font-bold text-sm font-drama">{activeOrder.order.restaurant_name || 'المطعم'}</p>
+                                        <p className="text-[11px] uppercase font-bold text-[var(--text-muted)] tracking-widest mb-1 mt-1">
+                                            {deliveryAddress ? 'عنوان التوصيل' : 'موقع الاستلام'}
+                                        </p>
+                                        <p className="font-bold text-sm font-drama break-words" dir="auto">
+                                            {deliveryAddress || activeOrder.order.restaurant_name || 'المطعم'}
+                                        </p>
                                     </div>
                                 </div>
                             </div>
@@ -360,17 +426,21 @@ export function SmartCartBubble({ className = '' }: SmartCartBubbleProps) {
                                         <div key={idx} className="flex justify-between items-center text-sm">
                                             <div className="flex items-center gap-3">
                                                 <span className="text-[var(--background)] font-bold text-[11px] bg-[var(--text-primary)] w-6 h-6 flex items-center justify-center rounded-md">
-                                                    {item.quantity}x
+                                                    <bdi dir="ltr">{item.quantity}x</bdi>
                                                 </span>
                                                 <span className="font-bold tracking-wide">{item.name}</span>
                                             </div>
-                                            <span className="text-[11px] font-bold text-[var(--text-muted)] font-drama">{item.price_da} دج</span>
+                                            <span className="text-[11px] font-bold text-[var(--text-muted)] font-drama">
+                                                <bdi dir="ltr">{formatDa(item.price_da)}</bdi>
+                                            </span>
                                         </div>
                                     ))}
                                 </div>
                                 <div className="flex justify-between items-center pt-4 border-t border-[var(--border)]">
                                     <span className="font-bold text-xs uppercase tracking-widest">المبلغ الإجمالي</span>
-                                    <span className="text-2xl font-bold font-drama text-[var(--primary)]">{activeOrder.order.total_da} دج</span>
+                                    <span className="text-2xl font-bold font-drama text-[var(--primary)]">
+                                        <bdi dir="ltr">{formatDa(activeOrder.order.total_da)}</bdi>
+                                    </span>
                                 </div>
                             </div>
 

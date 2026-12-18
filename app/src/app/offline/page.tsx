@@ -1,14 +1,38 @@
 'use client';
 
-import React from 'react';
+import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { WifiOff, RefreshCcw } from 'lucide-react';
 
 export default function OfflinePage() {
+    const [isOnline, setIsOnline] = useState(false);
+    const [retryMessage, setRetryMessage] = useState<string | null>(null);
+
+    useEffect(() => {
+        const updateOnlineState = () => {
+            const online = typeof navigator !== 'undefined' ? navigator.onLine : true;
+            setIsOnline(online);
+            if (online) {
+                setRetryMessage(null);
+            }
+        };
+        updateOnlineState();
+        window.addEventListener('online', updateOnlineState);
+        window.addEventListener('offline', updateOnlineState);
+        return () => {
+            window.removeEventListener('online', updateOnlineState);
+            window.removeEventListener('offline', updateOnlineState);
+        };
+    }, []);
+
     const handleRetry = () => {
-        if (typeof window !== 'undefined') {
-            window.location.reload();
+        if (typeof window === 'undefined') return;
+        if (typeof navigator !== 'undefined' && navigator.onLine) {
+            setRetryMessage(null);
+            window.location.assign('/');
+            return;
         }
+        setRetryMessage('ما زلت غير متصل بالإنترنت. تحقق من الاتصال ثم أعد المحاولة.');
     };
 
     return (
@@ -59,6 +83,21 @@ export default function OfflinePage() {
                     >
                         لا يمكننا الوصول إلى الخوادم في الوقت الحالي. يرجى التحقق من اتصالك بالإنترنت والمحاولة مرة أخرى.
                     </motion.p>
+                    {isOnline && (
+                        <motion.p
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            role="status"
+                            className="text-xs sm:text-sm font-medium text-[var(--success-text)]"
+                        >
+                            عاد الاتصال بالإنترنت. اضغط على «إعادة المحاولة» للمتابعة.
+                        </motion.p>
+                    )}
+                    {retryMessage && (
+                        <p role="alert" className="text-xs sm:text-sm font-medium text-[var(--warning-text)]">
+                            {retryMessage}
+                        </p>
+                    )}
                 </div>
 
                 {/* Retry Button */}
@@ -69,7 +108,7 @@ export default function OfflinePage() {
                     whileHover={{ scale: 1.05 }}
                     whileTap={{ scale: 0.95 }}
                     onClick={handleRetry}
-                    className="group relative flex items-center justify-center gap-2 w-full sm:w-auto overflow-hidden rounded-xl bg-[var(--primary)] px-8 py-3.5 text-sm font-semibold text-white shadow-lg transition-all hover:bg-[var(--primary-dark)] hover:shadow-xl focus:outline-none focus:ring-2 focus:ring-[var(--primary)] focus:ring-offset-2 focus:ring-offset-[var(--background)]"
+                    className="group relative flex items-center justify-center gap-2 w-full sm:w-auto overflow-hidden rounded-xl bg-[var(--primary)] px-8 py-3.5 text-sm font-semibold text-[var(--on-primary)] shadow-lg transition-all hover:bg-[var(--primary-dark)] hover:shadow-xl focus:outline-none focus:ring-2 focus:ring-[var(--primary)] focus:ring-offset-2 focus:ring-offset-[var(--background)]"
                 >
                     <span className="relative z-10">إعادة المحاولة</span>
                     <motion.div

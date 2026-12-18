@@ -4,7 +4,7 @@
     "description": "منصة طلب الطعام الجزائرية - ماتزيدش تضيع وقتك في لاشان",
     "start_url": "/",
     "display": "standalone",
-    "background_color": "#23170f",
+    "background_color": "#FAF8F5",
     "theme_color": "#22c55e",
     "orientation": "portrait",
     "dir": "rtl",

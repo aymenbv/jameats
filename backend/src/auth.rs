@@ -336,6 +336,21 @@ pub fn hash_otp(code: &str) -> String {
     hex::encode(digest)
 }
 
+/// Hashes an OTP with HMAC-SHA256 keyed by a server-side pepper (`JWT_SECRET`).
+///
+/// Returns lowercase hex. Prefer this over the legacy unkeyed `hash_otp` for stored codes.
+pub fn hmac_otp_hash(code: &str, pepper: &str) -> ApiResult<String> {
+    let mut mac = HmacSha256::new_from_slice(pepper.as_bytes())
+        .map_err(|_| ApiError::internal("Invalid OTP hashing secret"))?;
+    mac.update(code.trim().as_bytes());
+    Ok(hex::encode(mac.finalize().into_bytes()))
+}
+
+/// Descriptive alias for `hmac_otp_hash`.
+pub fn hash_otp_with_pepper(code: &str, pepper: &str) -> ApiResult<String> {
+    hmac_otp_hash(code, pepper)
+}
+
 /// Normalizes an Algerian phone number to E.164 (`+213XXXXXXXXX`).
 ///
 /// Accepts `0XXXXXXXXX`, `XXXXXXXXX`, `213XXXXXXXXX`, `+213XXXXXXXXX`, and
@@ -362,16 +377,28 @@ pub fn normalize_dz_phone(input: &str) -> Option<String> {
 
     let digits: String = trimmed.chars().filter(|c| c.is_ascii_digit()).collect();
 
-    if digits.starts_with("00213") && digits.len() == 14 {
-        return Some(format!("+{}", &digits[2..]));
+    let national: &str = if digits.starts_with("00213") && digits.len() == 14 {
+        &digits[5..]
+    } else if digits.len() == 12 && digits.starts_with("213") {
+        &digits[3..]
+    } else if digits.len() == 10 && digits.starts_with('0') {
+        &digits[1..]
+    } else if digits.len() == 9 && !digits.starts_with('0') {
+        digits.as_str()
+    } else {
+        return None;
+    };
+
+    if national.len() != 9
+        || !matches!(
+            national.as_bytes().first().copied(),
+            Some(b'5' | b'6' | b'7')
+        )
+    {
+        return None;
     }
 
-    match digits.len() {
-        9 if !digits.starts_with('0') => Some(format!("+213{digits}")),
-        10 if digits.starts_with('0') => Some(format!("+213{}", &digits[1..])),
-        12 if digits.starts_with("213") => Some(format!("+{digits}")),
-        _ => None,
-    }
+    Some(format!("+213{national}"))
 }
 
 /// Constant-time byte comparison for secrets and hashes.
@@ -546,6 +573,29 @@ mod tests {
     }
 
     #[test]
+    fn hmac_otp_hash_is_keyed_and_stable() {
+        let first = hmac_otp_hash("123456", TEST_SECRET).expect("hash should succeed");
+        let trimmed = hmac_otp_hash(" 123456 ", TEST_SECRET).expect("hash should succeed");
+        assert_eq!(first, trimmed);
+        assert_eq!(first.len(), 64);
+        assert!(first.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_eq!(first, first.to_lowercase());
+        assert_ne!(first, hash_otp("123456"));
+        assert_ne!(
+            first,
+            hmac_otp_hash("123456", "other-secret").expect("hash should succeed")
+        );
+        assert_ne!(
+            first,
+            hmac_otp_hash("654321", TEST_SECRET).expect("hash should succeed")
+        );
+        assert_eq!(
+            first,
+            hash_otp_with_pepper("123456", TEST_SECRET).expect("hash should succeed")
+        );
+    }
+
+    #[test]
     fn phone_normalization_handles_algerian_formats() {
         assert_eq!(
             normalize_dz_phone("0555123456").as_deref(),
@@ -570,6 +620,25 @@ mod tests {
         assert_eq!(normalize_dz_phone("12345"), None);
         assert_eq!(normalize_dz_phone("abc515123456"), None);
         assert_eq!(normalize_dz_phone(""), None);
+    }
+
+    #[test]
+    fn phone_normalization_enforces_algerian_mobile_prefixes() {
+        assert_eq!(
+            normalize_dz_phone("0651234567").as_deref(),
+            Some("+213651234567")
+        );
+        assert_eq!(
+            normalize_dz_phone("+213 770 123 456").as_deref(),
+            Some("+213770123456")
+        );
+        assert_eq!(
+            normalize_dz_phone("213651234567").as_deref(),
+            Some("+213651234567")
+        );
+        assert_eq!(normalize_dz_phone("0455123456"), None);
+        assert_eq!(normalize_dz_phone("0855123456"), None);
+        assert_eq!(normalize_dz_phone("+213 455 123 456"), None);
     }
 
     #[test]

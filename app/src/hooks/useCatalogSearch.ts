@@ -24,6 +24,8 @@ export interface CatalogSearchResults {
     isSearching: boolean
     hasSearched: boolean
     error: string | null
+    searchError: string | null
+    categoriesError: string | null
     retry: () => void
     setQuery: (q: string) => void
     query: string
@@ -194,7 +196,12 @@ export function useCatalogSearch(): CatalogSearchResults {
         isReady,
         isSearching,
         hasSearched,
-        error: searchError ?? categoriesError,
+        // Search failures own the error state while a query is active so a failed
+        // categories bootstrap cannot hide valid search results; the idle view still
+        // surfaces categoriesError for retry.
+        error: debouncedQuery ? searchError : categoriesError,
+        searchError,
+        categoriesError,
         retry,
         setQuery,
         query,

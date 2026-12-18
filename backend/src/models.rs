@@ -140,6 +140,7 @@ pub struct Restaurant {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub working_hours: Option<String>,
     pub is_active: bool,
+    pub is_open: bool,
     pub is_verified: bool,
     pub delivery_enabled: bool,
     pub delivery_radius_km: f64,
@@ -269,6 +270,8 @@ pub struct Commission {
     pub restaurant_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub restaurant_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subscription_tier: Option<String>,
     pub order_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub order_number: Option<i64>,
@@ -301,10 +304,14 @@ pub struct Referral {
     pub referrer_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub referrer_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub referrer_phone: Option<String>,
     pub referrer_role: UserRole,
     pub referred_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub referred_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub referred_phone: Option<String>,
     pub reward_type: String,
     pub reward_label: String,
     pub status: String,
@@ -335,6 +342,12 @@ pub struct PlatformSettings {
     pub maintenance_mode: bool,
     pub support_phone: String,
     pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PublicSettings {
+    pub maintenance_mode: bool,
+    pub support_phone: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -47,6 +47,7 @@ export interface Restaurant {
     longitude?: number
     working_hours?: string
     is_active: boolean
+    is_open?: boolean
     is_verified: boolean
     delivery_enabled: boolean
     delivery_radius_km: number
@@ -87,6 +88,7 @@ export interface MenuItem {
 export interface OrderItem {
     menu_item_id: string
     name: string
+    name_ar?: string
     quantity: number
     price_da: number
     notes?: string
@@ -189,6 +191,14 @@ export interface PayoutRequest {
     processed_at?: string
 }
 
+export type PayoutWithRestaurant = PayoutRequest & { restaurant_name?: string }
+
+export interface AdminPayoutsResponse {
+    payouts: PayoutWithRestaurant[]
+    pending_count?: number
+    total_pending_da?: number
+}
+
 export interface PlatformSettings {
     default_commission_rate: number
     pro_plan_price_da: number
@@ -197,6 +207,11 @@ export interface PlatformSettings {
     maintenance_mode: boolean
     support_phone: string
     updated_at: string
+}
+
+export interface PublicSettings {
+    maintenance_mode: boolean
+    support_phone: string
 }
 
 export interface OrderEvent {

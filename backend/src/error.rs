@@ -85,6 +85,15 @@ impl ApiError {
         }
     }
 
+    pub fn service_unavailable(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            status: 503,
+            code,
+            message: message.into(),
+            details: None,
+        }
+    }
+
     pub fn into_response(self, cors: &Cors) -> worker::Result<Response> {
         let body = ErrorEnvelope {
             error: ErrorBody {
@@ -101,13 +110,15 @@ impl ApiError {
 
 impl From<worker::Error> for ApiError {
     fn from(err: worker::Error) -> Self {
-        Self::internal(err.to_string())
+        worker::console_error!("[api] worker error: {}", err);
+        Self::internal("Internal server error")
     }
 }
 
 impl From<serde_json::Error> for ApiError {
     fn from(err: serde_json::Error) -> Self {
-        Self::bad_request("INVALID_JSON", err.to_string())
+        worker::console_error!("[api] JSON error: {}", err);
+        Self::bad_request("INVALID_JSON", "Invalid JSON payload")
     }
 }
 

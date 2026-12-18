@@ -1,6 +1,7 @@
 use crate::auth::{
-    constant_time_eq, generate_otp, hash_otp, issue_token, issue_ws_ticket, normalize_dz_phone,
-    read_env_text, require_auth, sign_oauth_state, verify_oauth_state, WS_TICKET_TTL_SECS,
+    constant_time_eq, generate_otp, hash_otp, hmac_otp_hash, issue_token, issue_ws_ticket,
+    jwt_secret, normalize_dz_phone, read_env_text, require_auth, sign_oauth_state,
+    verify_oauth_state, WS_TICKET_TTL_SECS,
 };
 use crate::db::{get_db, js_i64, js_opt_str, js_str, now_iso, now_unix_secs, query_param as query_value};
 use crate::error::{json_ok, ApiError, ApiResult};
@@ -146,7 +147,79 @@ fn parse_requested_role(role: Option<&str>) -> ApiResult<UserRole> {
 }
 
 fn allow_dev_otp(env: &Env) -> bool {
-    read_env_text(env, "ALLOW_DEV_OTP").as_deref() == Some("true")
+    read_env_text(env, "ENVIRONMENT").as_deref() == Some("development")
+        && read_env_text(env, "ALLOW_DEV_OTP").as_deref() == Some("true")
+}
+
+fn is_admin_email(env: &Env, email: &str) -> bool {
+    let normalized = email.trim().to_ascii_lowercase();
+    if normalized.is_empty() {
+        return false;
+    }
+    read_env_text(env, "ADMIN_EMAILS")
+        .map(|raw| {
+            raw.split(',')
+                .map(|entry| entry.trim().to_ascii_lowercase())
+                .any(|entry| !entry.is_empty() && entry == normalized)
+        })
+        .unwrap_or(false)
+}
+
+async fn send_sms_otp(env: &Env, phone: &str, code: &str) -> ApiResult<()> {
+    let Some(webhook_url) = read_env_text(env, "SMS_WEBHOOK_URL") else {
+        return Err(ApiError::service_unavailable(
+            "OTP_PROVIDER_UNCONFIGURED",
+            "خدمة رسائل التحقق غير مفعّلة حالياً؛ يرجى تسجيل الدخول عبر Google.",
+        ));
+    };
+
+    let payload = json!({
+        "phone": phone,
+        "code": code,
+        "message": format!("رمز التحقق الخاص بك في JamEats هو {code}. صالح لمدة 5 دقائق."),
+    });
+    let headers = Headers::new();
+    headers.set("Content-Type", "application/json")?;
+    headers.set("Accept", "application/json")?;
+    headers.set("User-Agent", "JamEats-Worker/1.0")?;
+    if let Some(token) = read_env_text(env, "SMS_WEBHOOK_TOKEN") {
+        headers.set("Authorization", &format!("Bearer {token}"))?;
+    }
+    let mut init = RequestInit::new();
+    init.with_method(Method::Post);
+    init.with_headers(headers);
+    init.with_body(Some(worker::wasm_bindgen::JsValue::from_str(
+        &payload.to_string(),
+    )));
+
+    let request = Request::new_with_init(webhook_url.as_str(), &init).map_err(|e| {
+        worker::console_error!("[otp] invalid SMS_WEBHOOK_URL: {}", e);
+        ApiError::service_unavailable(
+            "OTP_DELIVERY_FAILED",
+            "تعذر إرسال رمز التحقق حالياً؛ يرجى المحاولة مجدداً.",
+        )
+    })?;
+    let mut response = Fetch::Request(request).send().await.map_err(|e| {
+        worker::console_error!("[otp] SMS webhook request failed: {}", e);
+        ApiError::service_unavailable(
+            "OTP_DELIVERY_FAILED",
+            "تعذر إرسال رمز التحقق حالياً؛ يرجى المحاولة مجدداً.",
+        )
+    })?;
+    let status = response.status_code();
+    if status >= 400 {
+        let detail = response.text().await.unwrap_or_default();
+        worker::console_error!(
+            "[otp] SMS webhook failed status={} body={}",
+            status,
+            detail.chars().take(500).collect::<String>()
+        );
+        return Err(ApiError::service_unavailable(
+            "OTP_DELIVERY_FAILED",
+            "تعذر إرسال رمز التحقق حالياً؛ يرجى المحاولة مجدداً.",
+        ));
+    }
+    Ok(())
 }
 
 fn row_to_user(row: UserRow) -> ApiResult<User> {
@@ -217,6 +290,16 @@ async fn send_otp_impl(req: &mut Request, env: &Env) -> ApiResult<SendOtpRespons
     let phone = normalize_dz_phone(&input.phone)
         .ok_or_else(|| ApiError::bad_request("INVALID_PHONE", "رقم الهاتف غير صالح"))?;
     let role = parse_requested_role(input.role.as_deref())?;
+
+    let sms_webhook_configured = read_env_text(env, "SMS_WEBHOOK_URL").is_some();
+    let dev_otp_enabled = allow_dev_otp(env);
+    if !sms_webhook_configured && !dev_otp_enabled {
+        return Err(ApiError::service_unavailable(
+            "OTP_PROVIDER_UNCONFIGURED",
+            "خدمة رسائل التحقق غير مفعّلة حالياً؛ يرجى تسجيل الدخول عبر Google.",
+        ));
+    }
+
     let db = get_db(env)?;
     let now = now_unix_secs();
     let expires_at = now + OTP_TTL_SECS;
@@ -239,7 +322,8 @@ async fn send_otp_impl(req: &mut Request, env: &Env) -> ApiResult<SendOtpRespons
     }
 
     let code = generate_otp()?;
-    let code_hash = hash_otp(&code);
+    let secret = jwt_secret(env)?;
+    let code_hash = hmac_otp_hash(&code, &secret)?;
     let created_at = now_iso();
 
     db.prepare(
@@ -262,11 +346,20 @@ async fn send_otp_impl(req: &mut Request, env: &Env) -> ApiResult<SendOtpRespons
     .run()
     .await?;
 
-    let dev_otp = if allow_dev_otp(env) {
-        Some(code)
-    } else {
-        None
-    };
+    if sms_webhook_configured {
+        if let Err(err) = send_sms_otp(env, &phone, &code).await {
+            // Roll back so a failed delivery does not impose the resend cooldown.
+            if let Ok(stmt) = db
+                .prepare("DELETE FROM otp_codes WHERE phone = ? AND code_hash = ?")
+                .bind(&[js_str(&phone), js_str(&code_hash)])
+            {
+                let _ = stmt.run().await;
+            }
+            return Err(err);
+        }
+    }
+
+    let dev_otp = if dev_otp_enabled { Some(code) } else { None };
 
     Ok(SendOtpResponse {
         sent: true,
@@ -315,14 +408,31 @@ async fn verify_otp_impl(req: &mut Request, env: &Env) -> ApiResult<VerifyOtpRes
         ));
     }
 
-    let expected_hash = hash_otp(code);
-    if !constant_time_eq(expected_hash.as_bytes(), otp.code_hash.as_bytes()) {
-        let attempts = otp.attempts + 1;
-        db.prepare("UPDATE otp_codes SET attempts = ? WHERE phone = ?")
-            .bind(&[js_i64(attempts), js_str(&phone)])?
-            .run()
-            .await?;
+    // Atomically reserve one attempt before checking the code hash.
+    let attempt_result = db
+        .prepare("UPDATE otp_codes SET attempts = attempts + 1 WHERE phone = ?1 AND attempts < ?2")
+        .bind(&[js_str(&phone), js_i64(OTP_MAX_ATTEMPTS)])?
+        .run()
+        .await?;
+    let changes = attempt_result
+        .meta()
+        .map_err(|e| ApiError::internal(format!("Failed to read OTP attempt metadata: {e}")))?
+        .and_then(|meta| meta.changes);
+    if changes != Some(1) {
+        return Err(ApiError::conflict(
+            "OTP_MAX_ATTEMPTS",
+            "تم تجاوز الحد الأقصى لمحاولات التحقق، يرجى طلب رمز جديد",
+            None,
+        ));
+    }
 
+    let secret = jwt_secret(env)?;
+    let expected_hash = hmac_otp_hash(code, &secret)?;
+    let legacy_hash = hash_otp(code);
+    let hash_matches = constant_time_eq(expected_hash.as_bytes(), otp.code_hash.as_bytes())
+        || constant_time_eq(legacy_hash.as_bytes(), otp.code_hash.as_bytes());
+    if !hash_matches {
+        let attempts = otp.attempts + 1;
         if attempts >= OTP_MAX_ATTEMPTS {
             return Err(ApiError::conflict(
                 "OTP_MAX_ATTEMPTS",
@@ -334,7 +444,7 @@ async fn verify_otp_impl(req: &mut Request, env: &Env) -> ApiResult<VerifyOtpRes
             "INVALID_OTP",
             format!(
                 "رمز التحقق غير صحيح. المحاولات المتبقية: {}",
-                OTP_MAX_ATTEMPTS - attempts
+                (OTP_MAX_ATTEMPTS - attempts).max(0)
             ),
         ));
     }
@@ -443,22 +553,15 @@ async fn update_me_impl(req: &mut Request, env: &Env) -> ApiResult<UserEnvelope>
 
     if let Some(raw_phone) = input.phone {
         let trimmed = raw_phone.trim();
-        if trimmed.is_empty() {
-            // Keep existing phone if empty string omitted; users with email can clear only if non-empty not supplied
-        } else {
+        if !trimmed.is_empty() {
             let normalized = normalize_dz_phone(trimmed)
                 .ok_or_else(|| ApiError::bad_request("INVALID_PHONE", "رقم الهاتف غير صالح"))?;
-            if let Some(existing) = load_user_by_phone(&db, &normalized).await? {
-                if existing.id != claims.user_id {
-                    return Err(ApiError::conflict(
-                        "PHONE_IN_USE",
-                        "رقم الهاتف مستخدم بالفعل في حساب آخر",
-                        None,
-                    ));
-                }
+            if row.phone.as_deref() != Some(normalized.as_str()) {
+                return Err(ApiError::bad_request(
+                    "PHONE_OTP_REQUIRED",
+                    "تغيير رقم الهاتف يتطلب التحقق منه عبر رمز OTP",
+                ));
             }
-            row.phone = Some(normalized);
-            changed = true;
         }
     }
 
@@ -548,10 +651,30 @@ fn google_oauth_config(env: &Env) -> Option<(String, String)> {
 }
 
 fn sanitize_next_path(raw: Option<&str>) -> String {
-    match raw.map(str::trim) {
-        Some(path) if path.starts_with('/') && !path.starts_with("//") => path.to_string(),
-        _ => String::new(),
+    let Some(path) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return String::new();
+    };
+    if !path.starts_with('/') || path.starts_with("//") || path.contains("//") {
+        return String::new();
     }
+    if path
+        .chars()
+        .any(|c| c.is_control() || c.is_whitespace() || c == '\\')
+    {
+        return String::new();
+    }
+    let lower = path.to_ascii_lowercase();
+    if lower.contains("%2f") || lower.contains("%5c") || lower.contains("%00") {
+        return String::new();
+    }
+    let path_only = lower.split(['?', '#']).next().unwrap_or("");
+    if path_only
+        .split('/')
+        .any(|segment| segment == ".." || segment == ".")
+    {
+        return String::new();
+    }
+    path.to_string()
 }
 
 fn origin_from_request(req: &Request) -> ApiResult<String> {
@@ -601,9 +724,11 @@ fn redirect_response(location: &str, cors: &Cors) -> worker::Result<Response> {
 }
 
 pub async fn providers(_req: Request, ctx: RouteContext<Cors>) -> worker::Result<Response> {
+    let dev_otp_enabled = allow_dev_otp(&ctx.env);
+    let sms_configured = read_env_text(&ctx.env, "SMS_WEBHOOK_URL").is_some();
     let body = AuthProvidersResponse {
-        phone_otp: true,
-        dev_otp_enabled: allow_dev_otp(&ctx.env),
+        phone_otp: dev_otp_enabled || sms_configured,
+        dev_otp_enabled,
         google: google_oauth_config(&ctx.env).is_some(),
     };
     json_ok(&body, 200, &ctx.data)
@@ -771,6 +896,7 @@ async fn google_callback_impl(req: &Request, env: &Env) -> ApiResult<(String, St
         ));
     }
 
+    let is_admin = is_admin_email(env, &email);
     let db = get_db(env)?;
     let now = now_iso();
     let display_name = info
@@ -801,12 +927,15 @@ async fn google_callback_impl(req: &Request, env: &Env) -> ApiResult<(String, St
     let user = match existing {
         Some(found) => {
             db.prepare(
-                "UPDATE users SET google_sub = ?, email = ?, avatar_url = COALESCE(?, avatar_url), updated_at = ? WHERE id = ?",
+                "UPDATE users SET google_sub = ?, email = ?, avatar_url = COALESCE(?, avatar_url), \
+                 role = CASE WHEN ? = 1 AND role <> 'admin' THEN 'admin' ELSE role END, \
+                 updated_at = ? WHERE id = ?",
             )
             .bind(&[
                 js_str(&info.sub),
                 js_str(&email),
                 js_opt_str(avatar.as_deref()),
+                js_i64(if is_admin { 1 } else { 0 }),
                 js_str(&now),
                 js_str(&found.id),
             ])?
@@ -821,6 +950,11 @@ async fn google_callback_impl(req: &Request, env: &Env) -> ApiResult<(String, St
             let user_id = Uuid::new_v4().to_string();
             let suffix = Uuid::new_v4().simple().to_string();
             let referral_code = format!("JE{}", suffix[..6].to_uppercase());
+            let assigned_role = if is_admin {
+                UserRole::Admin.as_str()
+            } else {
+                state.role.as_str()
+            };
             db.prepare(
                 "INSERT INTO users \
                    (id, phone, email, google_sub, name, role, avatar_url, preferences, referral_code, created_at, updated_at) \
@@ -831,7 +965,7 @@ async fn google_callback_impl(req: &Request, env: &Env) -> ApiResult<(String, St
                 js_str(&email),
                 js_str(&info.sub),
                 js_str(&display_name),
-                js_str(state.role.as_str()),
+                js_str(assigned_role),
                 js_opt_str(avatar.as_deref()),
                 js_str(&referral_code),
                 js_str(&now),
@@ -874,6 +1008,55 @@ pub async fn google_callback(req: Request, ctx: RouteContext<Cors>) -> worker::R
             );
             let code = percent_encode(err.code);
             redirect_response(&format!("/login?google_error={code}"), &ctx.data)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sanitize_next_path;
+
+    #[test]
+    fn sanitize_next_path_accepts_clean_relative_paths() {
+        assert_eq!(sanitize_next_path(Some("/")), "/");
+        assert_eq!(
+            sanitize_next_path(Some("/vendor/orders?tab=active")),
+            "/vendor/orders?tab=active"
+        );
+        assert_eq!(sanitize_next_path(Some("  /profile  ")), "/profile");
+        assert_eq!(sanitize_next_path(None), "");
+        assert_eq!(sanitize_next_path(Some("")), "");
+        assert_eq!(sanitize_next_path(Some("   ")), "");
+    }
+
+    #[test]
+    fn sanitize_next_path_rejects_unsafe_targets() {
+        for bad in [
+            "https://evil.example",
+            "javascript:alert(1)",
+            "//evil.example",
+            "/\\evil.example",
+            "/foo\\bar",
+            "/%2f%2fevil.example",
+            "/%2fevil.example",
+            "/%5cevil.example",
+            "/foo%00bar",
+            "/foo%2Fbar",
+            "/foo%5Cbar",
+            "/foo\nbar",
+            "/foo\rbar",
+            "/foo\tbar",
+            "/foo bar",
+            "/ok//double",
+            "/../etc/passwd",
+            "/a/../b",
+            "relative/path",
+        ] {
+            assert_eq!(
+                sanitize_next_path(Some(bad)),
+                "",
+                "expected rejection for {bad:?}"
+            );
         }
     }
 }

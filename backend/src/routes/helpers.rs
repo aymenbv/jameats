@@ -10,7 +10,7 @@ use worker::{Cors, Request, Response, Result, RouteContext};
 pub(crate) const RESTAURANT_COLUMNS: &str = concat!(
     "r.id, r.owner_id, r.name, r.name_ar, r.username, r.description, r.cuisine, ",
     "r.image_url, r.cover_url, r.phone, r.address, r.wilaya, r.latitude, r.longitude, ",
-    "r.working_hours, r.is_active, r.is_verified, r.delivery_enabled, r.delivery_radius_km, ",
+    "r.working_hours, r.is_active, r.is_verified, r.is_open, r.delivery_enabled, r.delivery_radius_km, ",
     "r.delivery_price_da, r.free_delivery_min_da, r.delivery_zones, r.panic_mode, ",
     "r.panic_until, r.commission_rate, r.subscription_tier, r.rating, r.review_count, ",
     "r.pickup_time, r.price_level, r.created_at, r.updated_at"
@@ -58,6 +58,10 @@ pub(crate) fn require_admin(req: &Request, ctx: &RouteContext<Cors>) -> ApiResul
     auth::require_role(req, &ctx.env, &[UserRole::Admin]).map(|_| ())
 }
 
+fn default_true_i64() -> i64 {
+    1
+}
+
 #[derive(Debug, Deserialize)]
 pub(crate) struct RestaurantRow {
     pub id: String,
@@ -77,6 +81,8 @@ pub(crate) struct RestaurantRow {
     pub working_hours: Option<String>,
     pub is_active: i64,
     pub is_verified: i64,
+    #[serde(default = "default_true_i64")]
+    pub is_open: i64,
     pub delivery_enabled: i64,
     pub delivery_radius_km: f64,
     pub delivery_price_da: i64,
@@ -122,6 +128,7 @@ impl RestaurantRow {
             working_hours: self.working_hours,
             is_active: self.is_active != 0,
             is_verified: self.is_verified != 0,
+            is_open: self.is_open != 0,
             delivery_enabled: self.delivery_enabled != 0,
             delivery_radius_km: self.delivery_radius_km,
             delivery_price_da: self.delivery_price_da,
