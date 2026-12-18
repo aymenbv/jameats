@@ -248,7 +248,7 @@ export function fetchFlashDeals() {
 }
 
 export function fetchPublicSettings() {
-    return request<PublicSettings>('/api/settings')
+    return request<PublicSettings>('/api/public/settings')
 }
 
 export function searchCatalog(q: string, filter: 'all' | 'restaurants' | 'products' = 'all') {
@@ -302,6 +302,10 @@ export function cancelOrderApi(id: string, reason?: string) {
 // Vendor Portal API
 // ============================================================
 
+export function fetchVendorRestaurants() {
+    return request<{ restaurants: Restaurant[] }>('/api/vendor/restaurants')
+}
+
 export function fetchVendorOverview(restaurantId?: string) {
     return request<{
         restaurant: Restaurant
@@ -317,7 +321,7 @@ export function fetchVendorOverview(restaurantId?: string) {
 }
 
 export function fetchVendorKitchenOrders(restaurantId?: string) {
-    return request<{ orders: Order[]; panic_mode: boolean }>(
+    return request<{ orders: Order[]; panic_mode: boolean; panic_until?: string | null }>(
         withRestaurantId('/api/vendor/kitchen/orders', restaurantId)
     )
 }
@@ -420,9 +424,12 @@ export function updateVendorSettings(payload: Partial<Restaurant>, restaurantId?
 }
 
 export function deleteVendorRestaurant(restaurantId?: string) {
-    return request<{ deleted: boolean }>(withRestaurantId('/api/vendor/settings', restaurantId), {
-        method: 'DELETE',
-    })
+    return request<{ deleted: boolean; soft_deleted?: boolean; restaurant?: Restaurant }>(
+        withRestaurantId('/api/vendor/settings', restaurantId),
+        {
+            method: 'DELETE',
+        }
+    )
 }
 
 export function fetchVendorEarnings(
@@ -434,9 +441,12 @@ export function fetchVendorEarnings(
         gross_revenue_da: number
         commission_due_da: number
         net_balance_da: number
+        available_balance_da?: number
         subscription_tier: 'free' | 'pro'
         commission_rate: number
+        pro_plan_price_da?: number
         transactions: { id: string; order_number: number; amount_da: number; commission_da: number; created_at: string }[]
+        transactions_truncated?: boolean
         payouts: PayoutRequest[]
     }>(withRestaurantId(`/api/vendor/earnings?period=${period}`, restaurantId))
 }
@@ -463,6 +473,8 @@ export function subscribeVendorPro(restaurantId?: string) {
 
 export interface AdminOverviewResponse {
     total_revenue_da: number
+    total_gmv_da?: number
+    collected_commissions_da?: number
     total_orders: number
     active_vendors: number
     pending_vendors: number
@@ -526,6 +538,7 @@ export function fetchAdminReferrals() {
     return request<{
         total_referrals: number
         pending_count: number
+        approved_count?: number
         claimed_count: number
         referrals: Referral[]
     }>('/api/admin/referrals')
