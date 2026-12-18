@@ -11,8 +11,8 @@ skill.md
 testsprite_tests/
 tools.json
 everything-claude-code
-package.json
-package-lock.json
+/package.json
+/package-lock.json
 
 # Build artifacts
 .next/
