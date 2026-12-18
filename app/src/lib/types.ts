@@ -124,6 +124,18 @@ export interface Order {
     updated_at: string
 }
 
+export interface FlashDealItem {
+    menu_item_id: string
+    name?: string
+    name_ar?: string
+    image_url?: string
+    original_price_da?: number
+    deal_price_da: number
+    max_quantity?: number
+    sold_quantity: number
+    remaining_quantity?: number
+}
+
 export interface FlashDeal {
     id: string
     restaurant_id: string
@@ -132,10 +144,17 @@ export interface FlashDeal {
     title_ar?: string
     description?: string
     discount_percent: number
+    scope?: 'all' | 'items'
+    max_quantity?: number
+    sold_quantity?: number
+    remaining_quantity?: number
+    items?: FlashDealItem[]
     image_url?: string
     starts_at?: string
     ends_at: string
     is_active: boolean
+    created_at?: string
+    status?: 'active' | 'scheduled' | 'ended'
 }
 
 export interface Commission {

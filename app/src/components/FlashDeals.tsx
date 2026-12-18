@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { Timer, ArrowLeft } from 'lucide-react'
-import { getRestaurantHref } from '@/lib/api/client'
+import { getFlashDealHref } from '@/lib/api/client'
 import type { FlashDeal } from '@/lib/types'
 
 interface FlashDealCardProps {
@@ -44,10 +44,13 @@ export function FlashDealCard({ deal, onClick }: FlashDealCardProps) {
             ? Math.min(100, Math.round(deal.discount_percent))
             : 0
     const displaySeconds = timeLeft ?? 0
+    const itemCount =
+        deal.scope === 'items' && Array.isArray(deal.items) ? deal.items.length : 0
+    const hasScarcity = typeof deal.remaining_quantity === 'number'
 
     return (
         <Link
-            href={getRestaurantHref(deal.restaurant_id)}
+            href={getFlashDealHref(deal.restaurant_id, deal.id)}
             onClick={onClick}
             className="snap-center shrink-0 w-[85%] max-w-[320px] rounded-[2rem] relative overflow-hidden cursor-pointer group shadow-[var(--shadow-md)] transition-transform duration-500 hover:-translate-y-2 hover:shadow-[var(--shadow-lg)] block"
         >
@@ -90,6 +93,20 @@ export function FlashDealCard({ deal, onClick }: FlashDealCardProps) {
                         <span className="tabular-nums">{formatTime(displaySeconds)}</span>
                     </span>
                 </div>
+                {(itemCount > 0 || hasScarcity) && (
+                    <div className="flex flex-wrap items-center gap-1.5 mb-2">
+                        {itemCount > 0 && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/15 backdrop-blur-md border border-white/20">
+                                {itemCount} منتجات
+                            </span>
+                        )}
+                        {hasScarcity && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--warning-strong)]/85 border border-white/20">
+                                متبقي {deal.remaining_quantity}
+                            </span>
+                        )}
+                    </div>
+                )}
                 <p className="text-lg sm:text-xl font-bold font-drama italic leading-tight group-hover:text-[var(--primary-light)] transition-colors break-words">
                     {title}
                 </p>

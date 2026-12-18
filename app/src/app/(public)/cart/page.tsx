@@ -6,10 +6,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import gsap from 'gsap'
 import { ArrowRight, ShoppingBag, Plus, Minus, ReceiptText, Loader2, AlertTriangle, CheckCircle2, XCircle, MapPin, LocateFixed, StickyNote, X } from 'lucide-react'
-import { ApiError, createOrderApi, fetchMe, setStoredToken } from '@/lib/api/client'
+import { ApiError, createOrderApi, fetchMe, fetchRestaurantDetail, setStoredToken } from '@/lib/api/client'
+import { computeFlashDiscount } from '@/lib/flashDeals'
 import { effectiveUnitPrice, formatDa } from '@/lib/format'
 import { useCartStore, useOrderTrackingStore, useUserStore } from '@/lib/stores'
-import type { Order } from '@/lib/types'
+import type { FlashDeal, MenuItem, Order } from '@/lib/types'
 import { WhatsAppPhoneVerify } from '@/components/WhatsAppPhoneVerify'
 
 // ---------------------------------------------------------------------------
@@ -18,7 +19,7 @@ import { WhatsAppPhoneVerify } from '@/components/WhatsAppPhoneVerify'
 type CheckoutState = 'idle' | 'confirming' | 'processing' | 'success' | 'error'
 
 interface CheckoutError {
-    type: 'stock' | 'unavailable' | 'restaurant' | 'auth' | 'phone' | 'delivery' | 'maintenance' | 'generic'
+    type: 'stock' | 'unavailable' | 'restaurant' | 'auth' | 'phone' | 'delivery' | 'maintenance' | 'flash' | 'generic'
     message: string
     item_name?: string
     available?: number
@@ -32,6 +33,7 @@ const ERROR_TITLES: Record<CheckoutError['type'], string> = {
     phone: 'مطلوب توثيق رقم الهاتف',
     delivery: 'تعذر إتمام التوصيل',
     maintenance: 'المنصة في وضع الصيانة',
+    flash: 'انتهى العرض السريع',
     generic: 'خطأ في الطلب',
 }
 
@@ -63,6 +65,12 @@ export default function CartPage() {
     const [gpsLoading, setGpsLoading] = useState(false)
     const [gpsError, setGpsError] = useState<string | null>(null)
     const [selectedZoneId, setSelectedZoneId] = useState('')
+    const [freshMenuItems, setFreshMenuItems] = useState<MenuItem[]>([])
+    const [activeDeals, setActiveDeals] = useState<FlashDeal[]>([])
+    const [dealsRefreshKey, setDealsRefreshKey] = useState(0)
+
+    const cartRestaurantId = restaurant?.id ?? items[0]?.menu_item?.restaurant_id ?? null
+    const hasCartItems = items.length > 0
 
     useEffect(() => {
         let active = true
@@ -92,6 +100,27 @@ export default function CartPage() {
             unsubUser()
         }
     }, [])
+
+    useEffect(() => {
+        if (!hydrated || !cartRestaurantId || !hasCartItems) {
+            setFreshMenuItems([])
+            setActiveDeals([])
+            return
+        }
+        let cancelled = false
+        void fetchRestaurantDetail(cartRestaurantId)
+            .then((res) => {
+                if (cancelled) return
+                setFreshMenuItems(res.menu_items ?? [])
+                setActiveDeals(res.active_deals ?? [])
+            })
+            .catch(() => {
+                // Keep the last known quote; checkout revalidates against live backend prices.
+            })
+        return () => {
+            cancelled = true
+        }
+    }, [hydrated, cartRestaurantId, hasCartItems, dealsRefreshKey])
 
     useEffect(() => {
         if (!hydrated || !isAuthenticated || hasVerifiedPhone) return
@@ -138,12 +167,36 @@ export default function CartPage() {
             ? activeZones.find((zone) => zone.id === selectedZoneId) ?? activeZones[0]
             : null
 
+    const effectiveMenuById = useMemo(() => {
+        const map = new Map<string, MenuItem>()
+        for (const cartItem of items) {
+            if (cartItem.menu_item) map.set(cartItem.menu_item_id, cartItem.menu_item)
+        }
+        for (const menuItem of freshMenuItems) map.set(menuItem.id, menuItem)
+        return map
+    }, [items, freshMenuItems])
+
+    const flashDiscountDa = useMemo(() => {
+        const requestedTotals = new Map<string, number>()
+        const itemOrder: string[] = []
+        for (const item of items) {
+            if (!requestedTotals.has(item.menu_item_id)) itemOrder.push(item.menu_item_id)
+            requestedTotals.set(
+                item.menu_item_id,
+                (requestedTotals.get(item.menu_item_id) ?? 0) + item.quantity
+            )
+        }
+        return computeFlashDiscount(requestedTotals, itemOrder, effectiveMenuById, activeDeals)
+    }, [items, effectiveMenuById, activeDeals])
+
     const subtotal = items.reduce((sum, item) => {
-        const unitPrice = item.menu_item
-            ? effectiveUnitPrice(item.menu_item.price_da, item.menu_item.discount_price_da)
+        const liveItem = effectiveMenuById.get(item.menu_item_id)
+        const unitPrice = liveItem
+            ? effectiveUnitPrice(liveItem.price_da, liveItem.discount_price_da)
             : item.price_da
         return sum + unitPrice * item.quantity
     }, 0)
+    const netSubtotal = Math.max(0, subtotal - flashDiscountDa)
 
     const baseDeliveryFee = deliverySelected
         ? hasActiveZones
@@ -154,9 +207,9 @@ export default function CartPage() {
     const freeDeliveryMinDa =
         typeof freeDeliveryRaw === 'number' && freeDeliveryRaw > 0 ? freeDeliveryRaw : 0
     const qualifiesFreeDelivery =
-        deliverySelected && freeDeliveryMinDa > 0 && subtotal >= freeDeliveryMinDa
+        deliverySelected && freeDeliveryMinDa > 0 && netSubtotal >= freeDeliveryMinDa
     const deliveryFee = deliverySelected ? (qualifiesFreeDelivery ? 0 : baseDeliveryFee) : 0
-    const grandTotal = subtotal + deliveryFee
+    const grandTotal = netSubtotal + deliveryFee
     const selectedZoneMinOrderRaw = selectedZone?.min_order_da
     const minOrderDa =
         deliverySelected &&
@@ -165,7 +218,7 @@ export default function CartPage() {
         selectedZoneMinOrderRaw > 0
             ? selectedZoneMinOrderRaw
             : 0
-    const belowMinOrder = minOrderDa > 0 && subtotal < minOrderDa
+    const belowMinOrder = minOrderDa > 0 && netSubtotal < minOrderDa
     const trimmedAddress = deliveryAddress.trim()
 
     useEffect(() => {
@@ -321,6 +374,7 @@ export default function CartPage() {
                     }
                     : {}),
                 ...(trimmedNotes ? { delivery_notes: trimmedNotes } : {}),
+                expected_discount_da: flashDiscountDa,
             })
 
             const order = res.order
@@ -356,6 +410,9 @@ export default function CartPage() {
                     type = 'delivery'
                 } else if (error.code === 'PHONE_REQUIRED') {
                     type = 'phone'
+                } else if (error.code === 'FLASH_DEAL_EXPIRED' || error.code === 'FLASH_DEAL_EXHAUSTED') {
+                    type = 'flash'
+                    setDealsRefreshKey((key) => key + 1)
                 } else if (error.code === 'UNAUTHORIZED' || error.status === 401) {
                     type = 'auth'
                 }
@@ -365,9 +422,19 @@ export default function CartPage() {
                     useUserStore.getState().setUser(null)
                 }
 
+                const flashMessage =
+                    error.code === 'FLASH_DEAL_EXPIRED'
+                        ? 'انتهى العرض السريع أو تغيّرت شروطه أثناء مراجعة طلبك. حدّثنا الأسعار، راجع الإجمالي ثم أعد المحاولة.'
+                        : error.code === 'FLASH_DEAL_EXHAUSTED'
+                          ? 'نفدت الكمية المخصصة لهذا العرض السريع. حدّثنا الأسعار، راجع الإجمالي ثم أعد المحاولة.'
+                          : null
+
                 setCheckoutError({
                     type,
-                    message: error.message || 'حدث خطأ غير متوقع. يرجى المحاولة مرة أخرى.',
+                    message:
+                        flashMessage ||
+                        error.message ||
+                        'حدث خطأ غير متوقع. يرجى المحاولة مرة أخرى.',
                     item_name: type === 'stock' && typeof details.item_name === 'string' ? details.item_name : undefined,
                     available: type === 'stock' && typeof details.available === 'number' ? details.available : undefined,
                 })
@@ -460,6 +527,8 @@ export default function CartPage() {
     // ------------------------------------------------------------------
     const isProcessing = checkoutState === 'processing'
     const restaurantHeaderName = restaurant?.name_ar || restaurant?.name || ''
+    const isWarningCheckoutError =
+        checkoutError?.type === 'stock' || checkoutError?.type === 'flash'
 
     return (
         <div ref={containerRef} className="min-h-screen pb-28 bg-[var(--background)]">
@@ -505,16 +574,16 @@ export default function CartPage() {
                 <div className="mx-6 mt-4 animate-item">
                     <div
                         role="alert"
-                        className={`card p-4 border-2 flex gap-3 items-start ${checkoutError.type === 'stock'
+                        className={`card p-4 border-2 flex gap-3 items-start ${isWarningCheckoutError
                             ? 'border-[var(--warning)]/30 bg-[var(--warning)]/10'
                             : 'border-[var(--error)]/30 bg-[var(--error-soft)]'
                             }`}
                     >
-                        <div className={`p-2 rounded-xl shrink-0 ${checkoutError.type === 'stock'
+                        <div className={`p-2 rounded-xl shrink-0 ${isWarningCheckoutError
                             ? 'bg-[var(--warning)]/10 text-[var(--warning-text)]'
                             : 'bg-[var(--error-soft)] text-[var(--error-text)]'
                             }`}>
-                            {checkoutError.type === 'stock' ? (
+                            {isWarningCheckoutError ? (
                                 <AlertTriangle size={20} aria-hidden="true" />
                             ) : (
                                 <XCircle size={20} aria-hidden="true" />
@@ -556,26 +625,27 @@ export default function CartPage() {
             <h2 className="sr-only">الأصناف</h2>
             <div className="px-6 py-6 space-y-4">
                 {items.map((item) => {
-                    const unitPrice = item.menu_item
-                        ? effectiveUnitPrice(item.menu_item.price_da, item.menu_item.discount_price_da)
+                    const liveItem = effectiveMenuById.get(item.menu_item_id) ?? item.menu_item
+                    const unitPrice = liveItem
+                        ? effectiveUnitPrice(liveItem.price_da, liveItem.discount_price_da)
                         : item.price_da
                     const hasDiscount =
-                        item.menu_item &&
-                        typeof item.menu_item.discount_price_da === 'number' &&
-                        item.menu_item.discount_price_da > 0 &&
-                        item.menu_item.discount_price_da < item.menu_item.price_da
+                        liveItem &&
+                        typeof liveItem.discount_price_da === 'number' &&
+                        liveItem.discount_price_da > 0 &&
+                        liveItem.discount_price_da < liveItem.price_da
                     const stockLimit =
-                        item.menu_item && typeof item.menu_item.stock_quantity === 'number'
-                            ? item.menu_item.stock_quantity
+                        liveItem && typeof liveItem.stock_quantity === 'number'
+                            ? liveItem.stock_quantity
                             : null
                     const atStockLimit = stockLimit !== null && item.quantity >= stockLimit
-                    const displayName = item.menu_item?.name_ar || item.name
+                    const displayName = liveItem?.name_ar || item.name
 
                     return (
                         <div key={item.menu_item_id} className="animate-item card p-4 flex gap-3 sm:gap-4 items-center group transition-all duration-300 hover:shadow-[var(--shadow-md)] hover:border-[var(--border-light)]">
-                            {item.menu_item?.image_url && (
+                            {liveItem?.image_url && (
                                 <div className="relative w-20 h-20 rounded-[1.2rem] overflow-hidden shrink-0 border border-[var(--border)] shadow-sm group-hover:shadow-md transition-shadow">
-                                    <Image src={item.menu_item.image_url} alt={displayName} fill className="object-cover group-hover:scale-110 transition-transform duration-500" />
+                                    <Image src={liveItem.image_url} alt={displayName} fill className="object-cover group-hover:scale-110 transition-transform duration-500" />
                                 </div>
                             )}
 
@@ -583,8 +653,8 @@ export default function CartPage() {
                                 <h3 className="font-bold text-base tracking-tight truncate text-[var(--text-primary)] group-hover:text-[var(--primary)] transition-colors">{displayName}</h3>
                                 <div className="flex items-baseline gap-2 mt-1 mb-2">
                                     <p className="text-[var(--text-muted)] font-medium text-xs">{formatDa(unitPrice)} للقطعة</p>
-                                    {hasDiscount && (
-                                        <span className="text-[11px] text-[var(--text-muted)] line-through" dir="ltr">{formatDa(item.menu_item.price_da)}</span>
+                                    {hasDiscount && liveItem && (
+                                        <span className="text-[11px] text-[var(--text-muted)] line-through" dir="ltr">{formatDa(liveItem.price_da)}</span>
                                     )}
                                 </div>
                                 <p className="text-[var(--text-primary)] font-bold text-sm" dir="ltr">{formatDa(unitPrice * item.quantity)}</p>
@@ -630,6 +700,13 @@ export default function CartPage() {
                             <span>القيمة الإجمالية للأصناف</span>
                             <span dir="ltr">{formatDa(subtotal)}</span>
                         </div>
+
+                        {flashDiscountDa > 0 && (
+                            <div className="flex justify-between gap-3 text-sm font-bold text-[var(--success-text)]">
+                                <span>خصم العرض السريع</span>
+                                <span dir="ltr">-{formatDa(flashDiscountDa)}</span>
+                            </div>
+                        )}
 
                         <div className="space-y-3">
                             <div className="grid grid-cols-2 gap-2 bg-[var(--background)] border border-[var(--border)] p-1.5 rounded-[1rem]">
@@ -707,7 +784,7 @@ export default function CartPage() {
                                             </div>
                                             {belowMinOrder && selectedZone && (
                                                 <p role="alert" className="text-[11px] font-bold text-[var(--warning-text)] leading-relaxed">
-                                                    الحد الأدنى للطلب في منطقة &quot;{selectedZone.name}&quot; هو {formatDa(minOrderDa)} — أضف {formatDa(minOrderDa - subtotal)} لإكمال الطلب.
+                                                    الحد الأدنى للطلب في منطقة &quot;{selectedZone.name}&quot; هو {formatDa(minOrderDa)} — أضف {formatDa(minOrderDa - netSubtotal)} لإكمال الطلب.
                                                 </p>
                                             )}
                                         </div>
@@ -826,7 +903,7 @@ export default function CartPage() {
 
                         {deliverySelected && freeDeliveryMinDa > 0 && !qualifiesFreeDelivery && (
                             <p className="text-[11px] font-medium text-[var(--text-muted)] leading-relaxed">
-                                التوصيل مجاني للطلبات من {formatDa(freeDeliveryMinDa)} — أضف {formatDa(freeDeliveryMinDa - subtotal)}.
+                                التوصيل مجاني للطلبات من {formatDa(freeDeliveryMinDa)} — أضف {formatDa(freeDeliveryMinDa - netSubtotal)}.
                             </p>
                         )}
                     </div>

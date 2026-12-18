@@ -5,11 +5,12 @@ import Link from 'next/link'
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { useParams, useSearchParams } from 'next/navigation'
 import gsap from 'gsap'
-import { ArrowRight, Star, Clock, MapPin, Plus, ShoppingBag, AlertTriangle, RefreshCw, UtensilsCrossed } from 'lucide-react'
+import { ArrowRight, Star, Clock, MapPin, Plus, ShoppingBag, AlertTriangle, RefreshCw, UtensilsCrossed, Flame, Timer } from 'lucide-react'
 import { ApiError, fetchRestaurantDetail } from '@/lib/api/client'
+import { computeFlashDiscount, formatCountdown, getBestItemFlashPrice, secondsUntil } from '@/lib/flashDeals'
 import { effectiveUnitPrice, formatDa } from '@/lib/format'
 import { useCartStore } from '@/lib/stores'
-import type { MenuItem, Restaurant } from '@/lib/types'
+import type { FlashDeal, MenuItem, Restaurant } from '@/lib/types'
 
 function LoadingState() {
   return (
@@ -17,6 +18,75 @@ function LoadingState() {
       <div className="w-12 h-12 border-4 border-[var(--primary-soft)] border-t-[var(--primary)] rounded-full animate-spin mb-5" />
       <p className="text-sm font-bold text-[var(--text-secondary)]">جاري تحميل المطعم...</p>
     </div>
+  )
+}
+
+function FlashDealBanner({ deal, onShowAll }: { deal: FlashDeal; onShowAll: () => void }) {
+  const [secondsLeft, setSecondsLeft] = useState(() => secondsUntil(deal.ends_at))
+
+  useEffect(() => {
+    const tick = () => setSecondsLeft(secondsUntil(deal.ends_at))
+    tick()
+    const intervalId = window.setInterval(tick, 1000)
+    return () => window.clearInterval(intervalId)
+  }, [deal.ends_at])
+
+  const title = deal.title_ar || deal.title
+  const discountPercent = Math.min(100, Math.max(0, Math.round(deal.discount_percent)))
+  const itemCount = deal.scope === 'items' ? (deal.items?.length ?? 0) : 0
+
+  return (
+    <section
+      data-testid="focused-flash-deal-banner"
+      aria-label={`العرض السريع: ${title}`}
+      className="mx-6 mt-5 card p-4 sm:p-5 border border-[var(--warning)]/30 bg-gradient-to-br from-[var(--warning)]/10 to-transparent space-y-3"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2 mb-1.5">
+            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--warning-text)] bg-[var(--warning)]/10 border border-[var(--warning)]/30 px-2 py-0.5 rounded-full">
+              <Flame size={12} aria-hidden="true" />
+              عرض سريع
+            </span>
+            <span className="text-[11px] font-bold text-[var(--on-primary)] bg-[var(--warning-strong)] px-2 py-0.5 rounded-full">
+              خصم {discountPercent}%
+            </span>
+          </div>
+          <h2 className="text-base sm:text-lg font-bold font-drama text-[var(--text-primary)] break-words">
+            {title}
+          </h2>
+          {deal.description && (
+            <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed break-words">
+              {deal.description}
+            </p>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={onShowAll}
+          className="shrink-0 px-4 py-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs font-bold text-[var(--text-primary)] hover:border-[var(--primary)] transition-colors"
+        >
+          عرض القائمة كاملة
+        </button>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--surface)] border border-[var(--border)] text-[var(--text-primary)]">
+          <Timer size={12} className="text-[var(--warning-text)]" aria-hidden="true" />
+          <span className="tabular-nums font-mono" dir="ltr">
+            {formatCountdown(secondsLeft)}
+          </span>
+        </span>
+        {typeof deal.remaining_quantity === 'number' && (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--warning)]/10 border border-[var(--warning)]/30 text-[var(--warning-text)]">
+            متبقي {deal.remaining_quantity}
+          </span>
+        )}
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--surface)] border border-[var(--border)] text-[var(--text-secondary)]">
+          {deal.scope === 'items' ? `${itemCount} منتجات مخصصة` : 'كل منتجات المطعم'}
+        </span>
+      </div>
+    </section>
   )
 }
 
@@ -34,6 +104,10 @@ function RestaurantDetailContent() {
   const [error, setError] = useState<string | null>(null)
   const [reloadToken, setReloadToken] = useState(0)
   const [cartHydrated, setCartHydrated] = useState(false)
+  const [activeDeals, setActiveDeals] = useState<FlashDeal[]>([])
+  const [focusedDealId, setFocusedDealId] = useState('')
+  const [dealFilterDismissed, setDealFilterDismissed] = useState(false)
+  const dealParam = searchParams.get('deal')?.trim() || ''
 
   const containerRef = useRef<HTMLDivElement>(null)
   const addItem = useCartStore((state) => state.addItem)
@@ -60,9 +134,15 @@ function RestaurantDetailContent() {
   }, [])
 
   useEffect(() => {
+    setFocusedDealId(dealParam)
+    setDealFilterDismissed(false)
+  }, [dealParam, restaurantId])
+
+  useEffect(() => {
     if (!restaurantId) {
       setRestaurant(null)
       setMenuItems([])
+      setActiveDeals([])
       setError('لم يتم تحديد المطعم المطلوب')
       setIsLoading(false)
       return
@@ -77,12 +157,14 @@ function RestaurantDetailContent() {
         if (cancelled) return
         setRestaurant(res.restaurant)
         setMenuItems(res.menu_items ?? [])
+        setActiveDeals(res.active_deals ?? [])
         setSelectedCategory('الكل')
         useCartStore.getState().setRestaurant(res.restaurant)
       } catch (err) {
         if (cancelled) return
         setRestaurant(null)
         setMenuItems([])
+        setActiveDeals([])
         setError(err instanceof ApiError ? err.message : 'تعذر تحميل بيانات المطعم')
       } finally {
         if (!cancelled) setIsLoading(false)
@@ -145,12 +227,24 @@ function RestaurantDetailContent() {
     )
   }
 
-  const categories = Array.from(new Set(menuItems.map((item) => item.category).filter(Boolean)))
+  const focusedDeal =
+    !dealFilterDismissed && focusedDealId
+      ? activeDeals.find((deal) => deal.id === focusedDealId) ?? null
+      : null
+  const focusedDealItemIds =
+    focusedDeal?.scope === 'items'
+      ? new Set((focusedDeal.items ?? []).map((item) => item.menu_item_id))
+      : null
+  const scopedMenuItems = focusedDealItemIds
+    ? menuItems.filter((item) => focusedDealItemIds.has(item.id))
+    : menuItems
+  const categories = Array.from(new Set(scopedMenuItems.map((item) => item.category).filter(Boolean)))
   const categoryPills = ['الكل', ...categories]
+  const effectiveCategory = categoryPills.includes(selectedCategory) ? selectedCategory : 'الكل'
   const filteredItems =
-    selectedCategory === 'الكل'
-      ? menuItems
-      : menuItems.filter((item) => item.category === selectedCategory)
+    effectiveCategory === 'الكل'
+      ? scopedMenuItems
+      : scopedMenuItems.filter((item) => item.category === effectiveCategory)
 
   const isRestaurantInactive = !restaurant.is_active
   const isRestaurantUnverified = !restaurant.is_verified
@@ -184,15 +278,13 @@ function RestaurantDetailContent() {
 
   const activeCartItems = cartHydrated ? cartItems : []
   const cartCount = activeCartItems.reduce((sum, item) => sum + item.quantity, 0)
-  const cartTotal = activeCartItems.reduce((sum, item) => {
-    const unitPrice = item.menu_item
-      ? effectiveUnitPrice(item.menu_item.price_da, item.menu_item.discount_price_da)
-      : item.price_da
-    return sum + unitPrice * item.quantity
-  }, 0)
+  const menuById = new Map<string, MenuItem>()
+  for (const menuItem of menuItems) menuById.set(menuItem.id, menuItem)
 
   const cartQtyByItem = new Map<string, number>()
+  const cartItemOrder: string[] = []
   for (const item of activeCartItems) {
+    if (!cartQtyByItem.has(item.menu_item_id)) cartItemOrder.push(item.menu_item_id)
     cartQtyByItem.set(item.menu_item_id, (cartQtyByItem.get(item.menu_item_id) ?? 0) + item.quantity)
   }
 
@@ -201,6 +293,18 @@ function RestaurantDetailContent() {
     activeCartItems.length > 0 && cartRestaurantId !== null && cartRestaurantId !== restaurant.id
   const cartRestaurantName = cartRestaurant?.name_ar || cartRestaurant?.name || ''
   const showCartBar = cartCount > 0 && cartRestaurantId === restaurant.id
+
+  const cartSubtotal = activeCartItems.reduce((sum, item) => {
+    const liveItem = menuById.get(item.menu_item_id) ?? item.menu_item
+    const unitPrice = liveItem
+      ? effectiveUnitPrice(liveItem.price_da, liveItem.discount_price_da)
+      : item.price_da
+    return sum + unitPrice * item.quantity
+  }, 0)
+  const cartFlashDiscount = showCartBar
+    ? computeFlashDiscount(cartQtyByItem, cartItemOrder, menuById, activeDeals)
+    : 0
+  const cartTotal = Math.max(0, cartSubtotal - cartFlashDiscount)
 
   const handleAddToCart = (item: MenuItem) => {
     if (restaurantUnavailable) return
@@ -307,6 +411,61 @@ function RestaurantDetailContent() {
           </div>
         )}
 
+        {focusedDeal && (
+          <FlashDealBanner
+            deal={focusedDeal}
+            onShowAll={() => {
+              setDealFilterDismissed(true)
+              setFocusedDealId('')
+            }}
+          />
+        )}
+
+        {activeDeals.length > 0 && (
+          <section aria-label="العروض السريعة النشطة" className="px-6 pt-5">
+            <div className="flex items-center gap-2 mb-2">
+              <Flame size={15} className="text-[var(--warning-text)]" aria-hidden="true" />
+              <h2 className="text-sm font-bold font-drama text-[var(--text-primary)]">
+                العروض السريعة النشطة
+              </h2>
+            </div>
+            <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+              {activeDeals.map((deal) => {
+                const isFocused = focusedDeal?.id === deal.id
+                const dealTitle = deal.title_ar || deal.title
+                const dealItemCount =
+                  deal.scope === 'items' ? (deal.items?.length ?? 0) : 0
+                return (
+                  <button
+                    key={deal.id}
+                    type="button"
+                    aria-pressed={isFocused}
+                    onClick={() => {
+                      setFocusedDealId(deal.id)
+                      setDealFilterDismissed(false)
+                      setSelectedCategory('الكل')
+                    }}
+                    className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-bold border transition-colors ${
+                      isFocused
+                        ? 'bg-[var(--warning-strong)] text-white border-[var(--warning-strong)]'
+                        : 'bg-[var(--surface)] text-[var(--text-secondary)] border-[var(--border)] hover:text-[var(--text-primary)] hover:border-[var(--warning)]'
+                    }`}
+                  >
+                    <Flame size={12} aria-hidden="true" />
+                    <span className="max-w-[160px] truncate">{dealTitle}</span>
+                    <span className="px-1.5 py-0.5 rounded-full bg-black/10">
+                      خصم {Math.round(deal.discount_percent)}%
+                    </span>
+                    {dealItemCount > 0 && (
+                      <span className="opacity-80">{dealItemCount} منتجات</span>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+        )}
+
         <h2 className="sr-only">قائمة الطعام</h2>
 
         {/* Categories - Sticky */}
@@ -316,7 +475,7 @@ function RestaurantDetailContent() {
               <button
                 key={category}
                 onClick={() => setSelectedCategory(category)}
-                className={`px-5 py-2.5 rounded-full text-xs font-bold whitespace-nowrap transition-all duration-300 ${selectedCategory === category
+                className={`px-5 py-2.5 rounded-full text-xs font-bold whitespace-nowrap transition-all duration-300 ${effectiveCategory === category
                   ? 'bg-[var(--text-primary)] text-[var(--background)] shadow-md'
                   : 'bg-[var(--surface)] text-[var(--text-secondary)] border border-[var(--border)] hover:border-[var(--text-primary)] hover:text-[var(--text-primary)]'
                   }`}
@@ -349,6 +508,10 @@ function RestaurantDetailContent() {
                 typeof item.discount_price_da === 'number' &&
                 item.discount_price_da > 0 &&
                 item.discount_price_da < item.price_da
+              const flashPrice = getBestItemFlashPrice(item, activeDeals)
+              const displayUnitPrice = flashPrice ? flashPrice.priceDa : unitPrice
+              const showStruckPrice =
+                (Boolean(flashPrice) || hasDiscount) && item.price_da > displayUnitPrice
               const itemUnavailable = !item.available || item.stock_quantity <= 0
               const inCartQty = cartQtyByItem.get(item.id) ?? 0
               const atStockLimit = item.stock_quantity > 0 && inCartQty >= item.stock_quantity
@@ -402,15 +565,30 @@ function RestaurantDetailContent() {
                       )}
                     </div>
                     <div className="flex items-end justify-between gap-2 mt-2">
-                      <div className="flex items-baseline gap-2 min-w-0">
-                        <p className="font-bold text-base text-[var(--primary)] font-drama shrink-0" dir="ltr">
-                          {formatDa(unitPrice)}
-                        </p>
-                        {hasDiscount && (
-                          <span className="text-[11px] text-[var(--text-muted)] line-through" dir="ltr">
-                            {formatDa(item.price_da)}
-                          </span>
+                      <div className="flex flex-col gap-1 min-w-0">
+                        {flashPrice && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--warning)]/10 text-[var(--warning-text)] border border-[var(--warning)]/30">
+                              <Flame size={11} aria-hidden="true" />
+                              عرض سريع -{flashPrice.discountPercent}%
+                            </span>
+                            {typeof flashPrice.remainingQuantity === 'number' && (
+                              <span className="text-[10px] font-bold text-[var(--warning-text)]">
+                                متبقي {flashPrice.remainingQuantity} في العرض
+                              </span>
+                            )}
+                          </div>
                         )}
+                        <div className="flex items-baseline gap-2 min-w-0">
+                          <p className="font-bold text-base text-[var(--primary)] font-drama shrink-0" dir="ltr">
+                            {formatDa(displayUnitPrice)}
+                          </p>
+                          {showStruckPrice && (
+                            <span className="text-[11px] text-[var(--text-muted)] line-through" dir="ltr">
+                              {formatDa(item.price_da)}
+                            </span>
+                          )}
+                        </div>
                       </div>
                       <button
                         onClick={() => handleAddToCart(item)}

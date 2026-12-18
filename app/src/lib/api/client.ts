@@ -232,6 +232,12 @@ export function getRestaurantHref(restaurantId: string): string {
     return `/restaurant/_?id=${encodeURIComponent(restaurantId)}`
 }
 
+export function getFlashDealHref(restaurantId: string, dealId: string): string {
+    const base = getRestaurantHref(restaurantId)
+    const separator = base.includes('?') ? '&' : '?'
+    return `${base}${separator}deal=${encodeURIComponent(dealId)}`
+}
+
 export function fetchAuthProviders() {
     return request<AuthProvidersResponse>('/api/auth/providers')
 }
@@ -304,7 +310,11 @@ export function fetchRestaurants(params?: { category?: string; active_only?: boo
 }
 
 export function fetchRestaurantDetail(id: string) {
-    return request<{ restaurant: Restaurant; menu_items: MenuItem[] }>(`/api/restaurants/${encodeURIComponent(id)}`)
+    return request<{
+        restaurant: Restaurant
+        menu_items: MenuItem[]
+        active_deals?: FlashDeal[]
+    }>(`/api/restaurants/${encodeURIComponent(id)}`)
 }
 
 export function fetchFlashDeals() {
@@ -338,6 +348,7 @@ export interface CreateOrderPayload {
         address: string
     }
     delivery_notes?: string
+    expected_discount_da?: number
 }
 
 export function createOrderApi(payload: CreateOrderPayload) {
@@ -483,6 +494,49 @@ export function deleteVendorMenuItem(id: string, restaurantId?: string) {
             method: 'DELETE',
         }
     )
+}
+
+export interface CreateFlashDealItemPayload {
+    menu_item_id: string
+    deal_price_da: number
+    max_quantity?: number | null
+}
+
+export interface CreateFlashDealPayload {
+    title: string
+    title_ar?: string
+    description?: string
+    scope: 'all' | 'items'
+    discount_percent?: number
+    max_quantity?: number | null
+    items?: CreateFlashDealItemPayload[]
+    image_url?: string
+    duration_hours?: number
+    starts_at?: string
+    ends_at?: string
+}
+
+export interface VendorDealLimits {
+    max_concurrent: number
+    max_weekly: number
+    min_duration_hours: number
+    max_duration_hours: number
+}
+
+export interface VendorDealsResponse {
+    deals: FlashDeal[]
+    limits: VendorDealLimits
+}
+
+export function fetchVendorDeals(restaurantId?: string) {
+    return request<VendorDealsResponse>(withRestaurantId('/api/vendor/deals', restaurantId))
+}
+
+export function createVendorDeal(payload: CreateFlashDealPayload, restaurantId?: string) {
+    return request<{ deal: FlashDeal }>(withRestaurantId('/api/vendor/deals', restaurantId), {
+        method: 'POST',
+        body: JSON.stringify(payload),
+    })
 }
 
 export function updateVendorDelivery(
@@ -699,6 +753,39 @@ export function updateAdminPayout(id: string, status: PayoutStatus, notes?: stri
     return request<{ payout: PayoutWithRestaurant }>(`/api/admin/payouts/${encodeURIComponent(id)}`, {
         method: 'PATCH',
         body: JSON.stringify({ status, notes }),
+    })
+}
+
+export interface AdminDealsResponse {
+    total_deals: number
+    active_count: number
+    scheduled_count: number
+    ended_count: number
+    deals: FlashDeal[]
+}
+
+export function fetchAdminDeals(status?: 'all' | 'active' | 'scheduled' | 'ended') {
+    const qs = status ? `?status=${encodeURIComponent(status)}` : ''
+    return request<AdminDealsResponse>(`/api/admin/deals${qs}`)
+}
+
+export function createAdminDeal(payload: CreateFlashDealPayload & { restaurant_id: string }) {
+    return request<{ deal: FlashDeal }>('/api/admin/deals', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+    })
+}
+
+export function updateAdminDeal(id: string, payload: { is_active: boolean }) {
+    return request<{ deal: FlashDeal }>(`/api/admin/deals/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+    })
+}
+
+export function deleteAdminDeal(id: string) {
+    return request<{ deleted: boolean }>(`/api/admin/deals/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
     })
 }
 

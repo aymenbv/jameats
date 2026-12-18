@@ -5,6 +5,7 @@ import {
     BadgeDollarSign,
     Banknote,
     Crown,
+    Flame,
     LayoutDashboard,
     Settings,
     Store,
@@ -20,6 +21,7 @@ const NAV_ITEMS: readonly PortalNavItem[] = [
     { href: '/admin/subscriptions', label: 'الاشتراكات', icon: Crown },
     { href: '/admin/referrals', label: 'الإحالات', icon: Users },
     { href: '/admin/payouts', label: 'التحويلات', icon: Banknote },
+    { href: '/admin/deals', label: 'العروض السريعة', icon: Flame },
     { href: '/admin/settings', label: 'الإعدادات', icon: Settings },
 ]
 

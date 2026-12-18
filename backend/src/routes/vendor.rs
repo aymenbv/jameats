@@ -1,6 +1,7 @@
 use crate::auth::{self, AuthClaims};
 use crate::db::{self, forward_order_hub_ws, iso_from_millis_f64 as iso_from_millis, js_i64, query_param};
 use crate::error::{json_ok, ApiError, ApiResult};
+use crate::flash_deals::{self, CreateFlashDealInput};
 use crate::models::{
     DeliveryZone, MenuItem, OrderEvent, OrderStatus, PayoutRequest, Restaurant, UserRole,
 };
@@ -9,7 +10,7 @@ use crate::routes::helpers::{
     validate_explicit_username, validate_restaurant_name, MenuItemRow, OrderRow, RestaurantRow,
 };
 use serde::Deserialize;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use serde_json::json;
 use uuid::Uuid;
 use worker::wasm_bindgen::JsValue;
@@ -1308,6 +1309,66 @@ async fn handle_delete_menu_item(
     .await?;
 
     Ok(json_ok(&json!({ "deleted": true }), 200, &ctx.data)?)
+}
+
+// ============================================================
+// Flash Deals (Vendor: create/list only — cannot stop, edit, or delete)
+// ============================================================
+
+pub async fn list_deals(req: Request, ctx: RouteContext<Cors>) -> Result<Response> {
+    let result = handle_list_deals(req, &ctx).await;
+    finish(result, &ctx.data)
+}
+
+async fn handle_list_deals(req: Request, ctx: &RouteContext<Cors>) -> ApiResult<Response> {
+    let claims = vendor_claims(&req, &ctx.env)?;
+    let db = db::get_db(&ctx.env)?;
+    let restaurant = resolve_vendor_restaurant(&req, &db, &claims).await?;
+    let deals = flash_deals::load_all_deals_for_restaurant(&db, &restaurant.id).await?;
+
+    Ok(json_ok(
+        &json!({
+            "deals": deals,
+            "limits": {
+                "max_concurrent": flash_deals::MAX_CONCURRENT_DEALS_PER_RESTAURANT,
+                "max_weekly": flash_deals::MAX_WEEKLY_DEALS_PER_RESTAURANT,
+                "min_duration_hours": flash_deals::MIN_DEAL_DURATION_HOURS,
+                "max_duration_hours": flash_deals::MAX_DEAL_DURATION_HOURS,
+            },
+        }),
+        200,
+        &ctx.data,
+    )?)
+}
+
+pub async fn create_deal(mut req: Request, ctx: RouteContext<Cors>) -> Result<Response> {
+    let result = handle_create_deal(&mut req, &ctx).await;
+    finish(result, &ctx.data)
+}
+
+async fn handle_create_deal(req: &mut Request, ctx: &RouteContext<Cors>) -> ApiResult<Response> {
+    let claims = vendor_claims(req, &ctx.env)?;
+    let db = db::get_db(&ctx.env)?;
+    let restaurant = resolve_vendor_restaurant(req, &db, &claims).await?;
+    ensure_restaurant_active(&restaurant)?;
+    let payload: CreateFlashDealInput = parse_json_body(req).await?;
+
+    let rows = worker::query!(
+        &db,
+        "SELECT * FROM menu_items WHERE restaurant_id = ?",
+        &restaurant.id
+    )?
+    .all()
+    .await?
+    .results::<MenuItemRow>()?;
+    let menu_by_id: HashMap<String, MenuItem> = rows
+        .into_iter()
+        .map(MenuItemRow::into_menu_item)
+        .map(|item| (item.id.clone(), item))
+        .collect();
+
+    let deal = flash_deals::create_flash_deal(&db, &restaurant, &menu_by_id, payload, true).await?;
+    Ok(json_ok(&json!({ "deal": deal }), 201, &ctx.data)?)
 }
 
 // ============================================================

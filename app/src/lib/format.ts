@@ -45,6 +45,20 @@ export function formatArabicDate(iso: string): string {
     return date.toLocaleDateString('ar-DZ', { year: 'numeric', month: 'short', day: 'numeric' })
 }
 
+/** Formats an ISO timestamp with date and 24-hour time (`HH:MM`) in Arabic (`ar-DZ`). */
+export function formatArabicDateTime(iso: string): string {
+    const date = new Date(iso)
+    if (Number.isNaN(date.getTime())) return iso
+    return date.toLocaleString('ar-DZ', {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+    })
+}
+
 interface ArabicUnitForms {
     one: string
     two: string

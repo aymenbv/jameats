@@ -9,6 +9,7 @@ command = "worker-build --release"
 ENVIRONMENT = "production"
 ALLOWED_ORIGINS = "https://jameats-backend.aymen-smokr.workers.dev"
 ALLOW_DEV_OTP = "false"
+WHATSAPP_BUSINESS_PHONE = "+213562341417"
 
 [[d1_databases]]
 binding = "DB"

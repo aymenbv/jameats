@@ -6,13 +6,18 @@ use crate::db::{
 #[cfg(test)]
 use crate::db::MILLIS_PER_DAY;
 use crate::error::{json_ok, ApiError, ApiResult};
-use crate::models::{PlatformSettings, UserRole};
+use crate::flash_deals::{
+    create_flash_deal, load_deal_items_map, CreateFlashDealInput, FlashDealRow,
+};
+use crate::models::{FlashDeal, MenuItem, PlatformSettings, UserRole};
 use crate::routes::helpers::{
     generate_username_from_name, parse_json, require_admin, respond, sanitize_optional_text,
-    validate_email_basic, validate_explicit_username, validate_restaurant_name,
+    validate_email_basic, validate_explicit_username, validate_restaurant_name, MenuItemRow,
+    RestaurantRow,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use worker::{Cors, D1Database, D1PreparedStatement, Request, Response, Result, RouteContext};
 
 // ---------------------------------------------------------------------------------------------
@@ -2125,6 +2130,322 @@ async fn update_settings_inner(
 }
 
 // ---------------------------------------------------------------------------------------------
+// 8. Flash Deals (Admin emergency controls + creation)
+// ---------------------------------------------------------------------------------------------
+
+const ADMIN_DEAL_SELECT: &str = concat!(
+    "SELECT f.id, f.restaurant_id, r.name AS restaurant_name, f.title, f.title_ar, ",
+    "f.description, f.discount_percent, f.scope, f.max_quantity, f.sold_quantity, ",
+    "f.image_url, f.starts_at, f.ends_at, f.is_active, f.created_at, ",
+    "r.image_url AS restaurant_image ",
+    "FROM flash_deals f JOIN restaurants r ON r.id = f.restaurant_id "
+);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DealFilter {
+    All,
+    Active,
+    Scheduled,
+    Ended,
+}
+
+impl DealFilter {
+    fn parse(raw: Option<&str>) -> ApiResult<Self> {
+        match raw.unwrap_or("all").trim() {
+            "" | "all" => Ok(Self::All),
+            "active" => Ok(Self::Active),
+            "scheduled" => Ok(Self::Scheduled),
+            "ended" => Ok(Self::Ended),
+            other => Err(ApiError::bad_request(
+                "INVALID_STATUS_FILTER",
+                format!("Unsupported flash deal status filter: {other}"),
+            )),
+        }
+    }
+
+    fn matches(&self, status: &str) -> bool {
+        match self {
+            Self::All => true,
+            Self::Active => status == "active",
+            Self::Scheduled => status == "scheduled",
+            Self::Ended => status == "ended",
+        }
+    }
+}
+
+fn deal_is_exhausted(deal: &FlashDeal) -> bool {
+    if deal.scope == "all" {
+        return deal
+            .max_quantity
+            .map(|max| deal.sold_quantity >= max)
+            .unwrap_or(false);
+    }
+    deal.items.is_empty()
+        || deal.items.iter().all(|item| {
+            item.max_quantity
+                .map(|max| item.sold_quantity >= max)
+                .unwrap_or(false)
+        })
+}
+
+fn classify_deal_status(deal: &FlashDeal, now: &str) -> &'static str {
+    if !deal.is_active || deal.ends_at.as_str() <= now || deal_is_exhausted(deal) {
+        return "ended";
+    }
+    if deal
+        .starts_at
+        .as_deref()
+        .map(|starts_at| starts_at > now)
+        .unwrap_or(false)
+    {
+        return "scheduled";
+    }
+    "active"
+}
+
+fn deal_with_status_json(deal: &FlashDeal, status: &str) -> ApiResult<Value> {
+    let mut value = serde_json::to_value(deal)?;
+    if let Value::Object(map) = &mut value {
+        map.insert("status".to_string(), Value::String(status.to_string()));
+    }
+    Ok(value)
+}
+
+async fn load_admin_deal_by_id(db: &D1Database, id: &str) -> ApiResult<Option<FlashDeal>> {
+    let sql = format!("{ADMIN_DEAL_SELECT}WHERE f.id = ?1 LIMIT 1");
+    let row = db
+        .prepare(sql.as_str())
+        .bind(&[js_str(id)])?
+        .first::<FlashDealRow>(None)
+        .await?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let mut items_map = load_deal_items_map(db, &[row.id.clone()]).await?;
+    let items = items_map
+        .remove(&row.id)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|item| item.into_model())
+        .collect();
+    Ok(Some(row.into_model(items)))
+}
+
+pub async fn list_deals(req: Request, ctx: RouteContext<Cors>) -> Result<Response> {
+    if let Err(err) = require_admin(&req, &ctx) {
+        return err.into_response(&ctx.data);
+    }
+    respond(list_deals_inner(&req, &ctx).await, &ctx.data, 200)
+}
+
+async fn list_deals_inner(req: &Request, ctx: &RouteContext<Cors>) -> ApiResult<Value> {
+    let filter = DealFilter::parse(query_param(req, "status").as_deref())?;
+    let (limit, offset) = parse_pagination_params(
+        query_param(req, "limit").as_deref(),
+        query_param(req, "offset").as_deref(),
+        DEFAULT_LIST_LIMIT,
+        MAX_LIST_LIMIT,
+    )?;
+    let db = get_db(&ctx.env)?;
+    let now = now_iso();
+
+    let sql = format!("{ADMIN_DEAL_SELECT}ORDER BY f.created_at DESC");
+    let rows: Vec<FlashDealRow> = db
+        .prepare(sql.as_str())
+        .bind(&[])?
+        .all()
+        .await?
+        .results()?;
+    let ids: Vec<String> = rows.iter().map(|row| row.id.clone()).collect();
+    let mut items_map = load_deal_items_map(&db, &ids).await?;
+
+    let mut active_count = 0i64;
+    let mut scheduled_count = 0i64;
+    let mut ended_count = 0i64;
+    let mut filtered: Vec<Value> = Vec::new();
+
+    for row in rows {
+        let items = items_map
+            .remove(&row.id)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|item| item.into_model())
+            .collect();
+        let deal = row.into_model(items);
+        let status = classify_deal_status(&deal, &now);
+        match status {
+            "active" => active_count += 1,
+            "scheduled" => scheduled_count += 1,
+            _ => ended_count += 1,
+        }
+        if filter.matches(status) {
+            filtered.push(deal_with_status_json(&deal, status)?);
+        }
+    }
+
+    let total_deals = active_count + scheduled_count + ended_count;
+    let start = offset as usize;
+    let page = if start >= filtered.len() {
+        Vec::new()
+    } else {
+        let end = start.saturating_add(limit as usize).min(filtered.len());
+        filtered[start..end].to_vec()
+    };
+
+    Ok(json!({
+        "total_deals": total_deals,
+        "active_count": active_count,
+        "scheduled_count": scheduled_count,
+        "ended_count": ended_count,
+        "deals": page,
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+struct AdminCreateDealRequest {
+    restaurant_id: String,
+    #[serde(flatten)]
+    deal: CreateFlashDealInput,
+}
+
+pub async fn create_deal(mut req: Request, ctx: RouteContext<Cors>) -> Result<Response> {
+    if let Err(err) = require_admin(&req, &ctx) {
+        return err.into_response(&ctx.data);
+    }
+    respond(create_deal_inner(&mut req, &ctx).await, &ctx.data, 201)
+}
+
+async fn create_deal_inner(req: &mut Request, ctx: &RouteContext<Cors>) -> ApiResult<Value> {
+    let payload: AdminCreateDealRequest = parse_json(req).await?;
+    let restaurant_id = payload.restaurant_id.trim().to_string();
+    if restaurant_id.is_empty() {
+        return Err(ApiError::bad_request(
+            "MISSING_RESTAURANT_ID",
+            "restaurant_id is required",
+        ));
+    }
+    let db = get_db(&ctx.env)?;
+    let restaurant_row = db
+        .prepare("SELECT * FROM restaurants WHERE id = ?1 LIMIT 1")
+        .bind(&[js_str(&restaurant_id)])?
+        .first::<RestaurantRow>(None)
+        .await?
+        .ok_or_else(|| ApiError::not_found("Restaurant not found"))?;
+    let restaurant = restaurant_row.into_restaurant();
+
+    let menu_rows = db
+        .prepare("SELECT * FROM menu_items WHERE restaurant_id = ?1")
+        .bind(&[js_str(&restaurant.id)])?
+        .all()
+        .await?
+        .results::<MenuItemRow>()?;
+    let menu_by_id: HashMap<String, MenuItem> = menu_rows
+        .into_iter()
+        .map(MenuItemRow::into_menu_item)
+        .map(|item| (item.id.clone(), item))
+        .collect();
+
+    let deal = create_flash_deal(&db, &restaurant, &menu_by_id, payload.deal, false).await?;
+    Ok(json!({ "deal": deal }))
+}
+
+#[derive(Debug, Deserialize)]
+struct UpdateDealRequest {
+    is_active: bool,
+}
+
+pub async fn update_deal(mut req: Request, ctx: RouteContext<Cors>) -> Result<Response> {
+    if let Err(err) = require_admin(&req, &ctx) {
+        return err.into_response(&ctx.data);
+    }
+    respond(update_deal_inner(&mut req, &ctx).await, &ctx.data, 200)
+}
+
+fn ensure_deal_can_reactivate(deal: &FlashDeal, now: &str) -> ApiResult<()> {
+    if deal.ends_at.as_str() <= now {
+        return Err(ApiError::conflict(
+            "DEAL_CANNOT_REACTIVATE",
+            "لا يمكن إعادة تفعيل عرض سريع انتهت مدته بالفعل.",
+            None,
+        ));
+    }
+    if deal_is_exhausted(deal) {
+        return Err(ApiError::conflict(
+            "DEAL_CANNOT_REACTIVATE",
+            "لا يمكن إعادة تفعيل عرض سريع نفدت كميته المخصصة.",
+            None,
+        ));
+    }
+    Ok(())
+}
+
+async fn update_deal_inner(req: &mut Request, ctx: &RouteContext<Cors>) -> ApiResult<Value> {
+    let id = ctx
+        .param("id")
+        .cloned()
+        .ok_or_else(|| ApiError::bad_request("MISSING_ID", "Missing deal id"))?;
+    let payload: UpdateDealRequest = parse_json(req).await?;
+    let db = get_db(&ctx.env)?;
+    let existing = load_admin_deal_by_id(&db, &id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("Flash deal not found"))?;
+    let now = now_iso();
+    if payload.is_active {
+        ensure_deal_can_reactivate(&existing, &now)?;
+    }
+
+    let result = db
+        .prepare("UPDATE flash_deals SET is_active = ?1 WHERE id = ?2")
+        .bind(&[
+            js_i64(if payload.is_active { 1 } else { 0 }),
+            js_str(&id),
+        ])?
+        .run()
+        .await?;
+    let changes = result
+        .meta()
+        .map_err(|e| ApiError::internal(format!("Failed to read deal update metadata: {e}")))?
+        .and_then(|meta| meta.changes);
+    if changes != Some(1) {
+        return Err(ApiError::not_found("Flash deal not found"));
+    }
+
+    let deal = load_admin_deal_by_id(&db, &id)
+        .await?
+        .ok_or_else(|| ApiError::internal("Flash deal disappeared after update"))?;
+    let status = classify_deal_status(&deal, &now);
+    Ok(json!({ "deal": deal_with_status_json(&deal, status)? }))
+}
+
+pub async fn delete_deal(req: Request, ctx: RouteContext<Cors>) -> Result<Response> {
+    if let Err(err) = require_admin(&req, &ctx) {
+        return err.into_response(&ctx.data);
+    }
+    respond(delete_deal_inner(&ctx).await, &ctx.data, 200)
+}
+
+async fn delete_deal_inner(ctx: &RouteContext<Cors>) -> ApiResult<Value> {
+    let id = ctx
+        .param("id")
+        .cloned()
+        .ok_or_else(|| ApiError::bad_request("MISSING_ID", "Missing deal id"))?;
+    let db = get_db(&ctx.env)?;
+    let result = db
+        .prepare("DELETE FROM flash_deals WHERE id = ?1")
+        .bind(&[js_str(&id)])?
+        .run()
+        .await?;
+    let changes = result
+        .meta()
+        .map_err(|e| ApiError::internal(format!("Failed to read deal delete metadata: {e}")))?
+        .and_then(|meta| meta.changes);
+    if changes != Some(1) {
+        return Err(ApiError::not_found("Flash deal not found"));
+    }
+    Ok(json!({ "deleted": true }))
+}
+
+// ---------------------------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------------------------
 
@@ -2259,5 +2580,47 @@ mod tests {
         assert!(!is_valid_payout_transition("paid", "approved"));
         assert!(!is_valid_payout_transition("rejected", "approved"));
         assert!(!is_valid_payout_transition("pending", "pending"));
+    }
+
+    #[test]
+    fn deal_reactivation_rejects_expired_and_exhausted_deals() {
+        let now = "2026-12-18T12:00:00.000Z";
+        let base = FlashDeal {
+            id: "deal-1".to_string(),
+            restaurant_id: "rest-1".to_string(),
+            restaurant_name: None,
+            title: "عرض".to_string(),
+            title_ar: None,
+            description: None,
+            discount_percent: 25,
+            scope: "all".to_string(),
+            max_quantity: Some(10),
+            sold_quantity: 4,
+            remaining_quantity: Some(6),
+            items: Vec::new(),
+            image_url: None,
+            starts_at: Some("2026-12-18T10:00:00.000Z".to_string()),
+            ends_at: "2026-12-18T18:00:00.000Z".to_string(),
+            is_active: false,
+            created_at: None,
+        };
+        assert!(ensure_deal_can_reactivate(&base, now).is_ok());
+
+        let expired = FlashDeal {
+            ends_at: "2026-12-18T12:00:00.000Z".to_string(),
+            ..base.clone()
+        };
+        let err = ensure_deal_can_reactivate(&expired, now).unwrap_err();
+        assert_eq!(err.status, 409);
+        assert_eq!(err.code, "DEAL_CANNOT_REACTIVATE");
+
+        let exhausted = FlashDeal {
+            sold_quantity: 10,
+            remaining_quantity: Some(0),
+            ..base
+        };
+        let err = ensure_deal_can_reactivate(&exhausted, now).unwrap_err();
+        assert_eq!(err.status, 409);
+        assert_eq!(err.code, "DEAL_CANNOT_REACTIVATE");
     }
 }
