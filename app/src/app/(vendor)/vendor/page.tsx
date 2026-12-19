@@ -201,7 +201,6 @@ function CreateVendorRestaurantForm({
     const [wilaya, setWilaya] = useState('')
     const [address, setAddress] = useState('')
     const [workingHours, setWorkingHours] = useState('10:00 - 23:00')
-    const [pickupTime, setPickupTime] = useState('15')
     const [description, setDescription] = useState('')
     const [deliveryEnabled, setDeliveryEnabled] = useState(false)
     const [submitting, setSubmitting] = useState(false)
@@ -217,12 +216,6 @@ function CreateVendorRestaurantForm({
             return
         }
 
-        const parsedPickup = Number(pickupTime.trim() || '15')
-        if (!Number.isInteger(parsedPickup) || parsedPickup < 1 || parsedPickup > 240) {
-            setFormError('وقت التحضير يجب أن يكون رقماً صحيحاً بين 1 و 240 دقيقة')
-            return
-        }
-
         setSubmitting(true)
         try {
             const { restaurant } = await createVendorRestaurant({
@@ -235,7 +228,6 @@ function CreateVendorRestaurantForm({
                 working_hours: workingHours.trim() || undefined,
                 description: description.trim() || undefined,
                 delivery_enabled: deliveryEnabled,
-                pickup_time: parsedPickup,
             })
             window.dispatchEvent(
                 new CustomEvent(RESTAURANT_REFRESH_EVENT, {
@@ -357,37 +349,20 @@ function CreateVendorRestaurantForm({
                 </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="sm:col-span-2">
-                    <label htmlFor="vendor-create-address" className="block text-xs font-bold text-[var(--text-secondary)] mb-1.5">
-                        العنوان
-                    </label>
-                    <input
-                        id="vendor-create-address"
-                        type="text"
-                        value={address}
-                        onChange={(e) => setAddress(e.target.value)}
-                        placeholder="الحي والشارع ونقطة دلالة واضحة"
-                        maxLength={240}
-                        disabled={submitting}
-                        className="w-full !py-2.5 !px-3.5 text-sm"
-                    />
-                </div>
-                <div>
-                    <label htmlFor="vendor-create-pickup" className="block text-xs font-bold text-[var(--text-secondary)] mb-1.5">
-                        وقت التحضير (دقيقة)
-                    </label>
-                    <input
-                        id="vendor-create-pickup"
-                        type="number"
-                        min={1}
-                        max={240}
-                        value={pickupTime}
-                        onChange={(e) => setPickupTime(e.target.value)}
-                        disabled={submitting}
-                        className="w-full !py-2.5 !px-3.5 text-sm"
-                    />
-                </div>
+            <div>
+                <label htmlFor="vendor-create-address" className="block text-xs font-bold text-[var(--text-secondary)] mb-1.5">
+                    العنوان
+                </label>
+                <input
+                    id="vendor-create-address"
+                    type="text"
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    placeholder="الحي والشارع ونقطة دلالة واضحة"
+                    maxLength={240}
+                    disabled={submitting}
+                    className="w-full !py-2.5 !px-3.5 text-sm"
+                />
             </div>
 
             <div>

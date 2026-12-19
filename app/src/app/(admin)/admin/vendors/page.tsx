@@ -230,7 +230,6 @@ export default function VendorsManagementPage() {
     const [newWilaya, setNewWilaya] = useState('')
     const [newAddress, setNewAddress] = useState('')
     const [newWorkingHours, setNewWorkingHours] = useState('10:00 - 23:00')
-    const [newPickupTime, setNewPickupTime] = useState('15')
     const [newCommissionRate, setNewCommissionRate] = useState('')
     const [newOwnerEmail, setNewOwnerEmail] = useState('')
     const [newOwnerPhone, setNewOwnerPhone] = useState('')
@@ -291,7 +290,6 @@ export default function VendorsManagementPage() {
         setNewWilaya('')
         setNewAddress('')
         setNewWorkingHours('10:00 - 23:00')
-        setNewPickupTime('15')
         setNewCommissionRate('')
         setNewOwnerEmail('')
         setNewOwnerPhone('')
@@ -321,12 +319,6 @@ export default function VendorsManagementPage() {
             return
         }
 
-        const parsedPickup = Number(newPickupTime.trim() || '15')
-        if (!Number.isInteger(parsedPickup) || parsedPickup < 1 || parsedPickup > 240) {
-            setCreateError('وقت التحضير يجب أن يكون رقماً صحيحاً بين 1 و 240 دقيقة')
-            return
-        }
-
         let commissionRate: number | undefined
         if (newCommissionRate.trim() !== '') {
             const parsedRate = Number(newCommissionRate.trim())
@@ -348,7 +340,6 @@ export default function VendorsManagementPage() {
                 wilaya: newWilaya.trim() || undefined,
                 address: newAddress.trim() || undefined,
                 working_hours: newWorkingHours.trim() || undefined,
-                pickup_time: parsedPickup,
                 commission_rate: commissionRate,
                 owner_email: newOwnerEmail.trim() || undefined,
                 owner_phone: newOwnerPhone.trim() || undefined,
@@ -1135,40 +1126,23 @@ export default function VendorsManagementPage() {
                                             className="w-full !py-2.5 !px-3.5 text-sm"
                                         />
                                     </div>
-                                    <div className="grid grid-cols-2 gap-3">
-                                        <div>
-                                            <label htmlFor="admin-create-pickup" className="block text-xs font-bold text-[var(--text-secondary)] mb-1">
-                                                التحضير (دقيقة)
-                                            </label>
-                                            <input
-                                                id="admin-create-pickup"
-                                                type="number"
-                                                min={1}
-                                                max={240}
-                                                value={newPickupTime}
-                                                onChange={(e) => setNewPickupTime(e.target.value)}
-                                                disabled={createBusy}
-                                                className="w-full !py-2.5 !px-3 text-sm"
-                                            />
-                                        </div>
-                                        <div>
-                                            <label htmlFor="admin-create-rate" className="block text-xs font-bold text-[var(--text-secondary)] mb-1">
-                                                العمولة %
-                                            </label>
-                                            <input
-                                                id="admin-create-rate"
-                                                type="number"
-                                                min={0}
-                                                max={100}
-                                                step="0.1"
-                                                inputMode="decimal"
-                                                value={newCommissionRate}
-                                                onChange={(e) => setNewCommissionRate(e.target.value)}
-                                                placeholder="افتراضي"
-                                                disabled={createBusy}
-                                                className="w-full !py-2.5 !px-3 text-sm"
-                                            />
-                                        </div>
+                                    <div>
+                                        <label htmlFor="admin-create-rate" className="block text-xs font-bold text-[var(--text-secondary)] mb-1">
+                                            العمولة %
+                                        </label>
+                                        <input
+                                            id="admin-create-rate"
+                                            type="number"
+                                            min={0}
+                                            max={100}
+                                            step="0.1"
+                                            inputMode="decimal"
+                                            value={newCommissionRate}
+                                            onChange={(e) => setNewCommissionRate(e.target.value)}
+                                            placeholder="افتراضي"
+                                            disabled={createBusy}
+                                            className="w-full !py-2.5 !px-3.5 text-sm"
+                                        />
                                     </div>
                                 </div>
                             </div>
